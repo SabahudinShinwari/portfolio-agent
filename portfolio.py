@@ -1,0 +1,114 @@
+"""The portfolio data: its shape, its limits and how it is cleaned.
+
+The AI never writes HTML. It only fills this data, and render.py turns the data into a web page.
+"""
+import re
+import uuid
+
+STYLES = ("paper", "night", "bold")
+SECTIONS = ("projects", "experience", "education", "achievements")
+PROFILE_FIELDS = ("name", "headline", "about", "location", "email", "phone", "github", "linkedin", "website")
+ITEM_FIELDS = {
+    "projects": ("title", "description", "tech", "link", "repo"),
+    "experience": ("title", "organisation", "period", "description"),
+    "education": ("title", "organisation", "period", "description"),
+    "achievements": ("title", "organisation", "period", "description"),
+}
+LINK_FIELDS = ("github", "linkedin", "website", "link", "repo")
+MAX_ITEMS = 12
+
+
+def empty_portfolio():
+    return {
+        "profile": {field: "" for field in PROFILE_FIELDS},
+        "skills": [],
+        "projects": [],
+        "experience": [],
+        "education": [],
+        "achievements": [],
+        "design": {"style": "paper", "accent": "#2347C5"},
+    }
+
+
+def clean_text(value, limit=160):
+    if not isinstance(value, (str, int, float)):
+        return ""
+    return re.sub(r"\s+", " ", str(value)).strip()[:limit]
+
+
+def clean_url(value):
+    """Keep only normal web links. Anything else (for example javascript:) becomes empty."""
+    url = clean_text(value, 300)
+    if not url:
+        return ""
+    if not re.match(r"^[a-z][a-z0-9+.-]*:", url, re.I):
+        url = "https://" + url
+    return url if re.match(r"^https?://[^\s\"'<>]+\.[^\s\"'<>]+$", url, re.I) else ""
+
+
+def clean_email(value):
+    email = clean_text(value, 120)
+    return email if re.match(r"^[^@\s\"'<>]+@[^@\s\"'<>]+\.[^@\s\"'<>]+$", email) else ""
+
+
+def clean_item(section, raw):
+    raw = raw if isinstance(raw, dict) else {}
+    item = {"id": clean_text(raw.get("id"), 12) or uuid.uuid4().hex[:6]}
+    for field in ITEM_FIELDS[section]:
+        value = raw.get(field)
+        if field == "tech":
+            item[field] = [t for t in (clean_text(v, 40) for v in (value if isinstance(value, list) else [])) if t][:12]
+        elif field in LINK_FIELDS:
+            item[field] = clean_url(value)
+        else:
+            item[field] = clean_text(value, 600 if field == "description" else 160)
+    return item
+
+
+def normalise(raw):
+    """Turn anything the browser sends into a safe, complete portfolio."""
+    raw = raw if isinstance(raw, dict) else {}
+    result = empty_portfolio()
+
+    profile = raw.get("profile") if isinstance(raw.get("profile"), dict) else {}
+    for field in PROFILE_FIELDS:
+        value = profile.get(field)
+        if field == "email":
+            result["profile"][field] = clean_email(value)
+        elif field in LINK_FIELDS:
+            result["profile"][field] = clean_url(value)
+        else:
+            result["profile"][field] = clean_text(value, 900 if field == "about" else 160)
+
+    for group in (raw.get("skills") if isinstance(raw.get("skills"), list) else [])[:8]:
+        if not isinstance(group, dict):
+            continue
+        items = group.get("items") if isinstance(group.get("items"), list) else []
+        items = [i for i in (clean_text(v, 40) for v in items) if i][:20]
+        if items:
+            result["skills"].append({"group": clean_text(group.get("group"), 40) or "Skills", "items": items})
+
+    for section in SECTIONS:
+        items = raw.get(section) if isinstance(raw.get(section), list) else []
+        cleaned = [clean_item(section, item) for item in items[:MAX_ITEMS]]
+        result[section] = [item for item in cleaned if item["title"]]
+
+    design = raw.get("design") if isinstance(raw.get("design"), dict) else {}
+    if design.get("style") in STYLES:
+        result["design"]["style"] = design["style"]
+    accent = clean_text(design.get("accent"), 7)
+    if re.match(r"^#[0-9a-fA-F]{6}$", accent):
+        result["design"]["accent"] = accent.upper()
+    return result
+
+
+def known_facts(portfolio):
+    """All the text already saved in the portfolio. It passed the fact check before."""
+    found = [v for v in portfolio["profile"].values()]
+    for group in portfolio["skills"]:
+        found += [group["group"], *group["items"]]
+    for section in SECTIONS:
+        for item in portfolio[section]:
+            for field in ITEM_FIELDS[section]:
+                found += item[field] if isinstance(item[field], list) else [item[field]]
+    return "\n".join(v for v in found if v)

@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portfolio Agent</title>
+<meta name="description" content="Tell the agent about yourself and get a portfolio website. No code needed.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232347C5'/%3E%3Cpath d='M8 10h16M8 16h16M8 22h9' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600&display=swap">
+<style>
+:root{--desk:#DFE5EC;--sheet:#FFFFFF;--ink:#18212F;--soft:#5A6677;--line:#CBD4DF;--blue:#2347C5;--blue-dark:#1A369A;--said:#E9EEFB;--good:#1B7446;--bad:#A8321F}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--desk);color:var(--ink);font:400 16px/1.5 "Familjen Grotesk","Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}
+button,textarea{font:inherit;color:inherit}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.5}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.hidden{display:none!important}
+.bar{display:flex;align-items:center;gap:12px;padding:14px 20px}
+.bar h1{font-size:21px;font-weight:600;margin:0;letter-spacing:-.01em;margin-right:auto}
+.btn{border:1px solid var(--line);background:var(--sheet);border-radius:8px;padding:8px 14px;min-height:42px;font-weight:500}
+.btn:hover:not(:disabled){border-color:var(--ink)}
+.btn.main{background:var(--blue);border-color:var(--blue);color:#fff}.btn.main:hover:not(:disabled){background:var(--blue-dark)}
+.btn.plain{background:none;border-color:transparent;color:var(--soft)}.btn.plain:hover:not(:disabled){color:var(--ink);border-color:var(--line)}
+.desk{flex:1;min-height:0;display:grid;grid-template-columns:minmax(340px,420px) 1fr;gap:16px;padding:0 20px 20px}
+.chat,.page{background:var(--sheet);border-radius:12px;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.log{flex:1;overflow-y:auto;padding:22px 20px;display:flex;flex-direction:column;gap:16px}
+.msg{max-width:94%;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.user{align-self:flex-end;background:var(--said);padding:10px 14px;border-radius:12px 12px 3px 12px}
+.steps{list-style:none;margin:8px 0 0;padding:0;font-size:14.5px;color:var(--soft);white-space:normal}
+.steps li{padding-left:22px;position:relative}.steps li::before{content:"✓";position:absolute;left:2px;color:var(--good);font-weight:600}
+.steps li.no::before{content:"✕";color:var(--bad)}
+.error{color:var(--bad)}
+.starts{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.starts button{border:1px solid var(--line);background:none;border-radius:8px;padding:9px 13px;text-align:left}.starts button:hover{border-color:var(--blue);color:var(--blue)}
+.write{border-top:1px solid var(--line);padding:14px}
+.write textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:11px 12px;resize:none;height:78px;display:block;background:#fff}
+.row{display:flex;gap:8px;margin-top:10px}.row .main{margin-left:auto}
+.note{font-size:13.5px;line-height:1.4;color:var(--soft);margin:10px 2px 0}
+.blank{flex:1;display:flex;flex-direction:column;justify-content:center;padding:32px clamp(24px,7vw,96px);gap:18px;align-items:flex-start}
+.blank h2{font-size:clamp(30px,4.4vw,54px);line-height:1.05;letter-spacing:-.03em;font-weight:600;margin:0;max-width:14ch;text-wrap:balance}
+.blank p{margin:0;max-width:46ch;color:var(--soft);font-size:18px}
+iframe{flex:1;border:0;width:100%;background:#fff}
+.tabs{display:none}
+.wait::after{content:"";animation:dots 1.2s steps(4) infinite}@keyframes dots{25%{content:"."}50%{content:".."}75%{content:"..."}}
+@media(prefers-reduced-motion:reduce){.wait::after{animation:none;content:"..."}}
+@media(max-width:860px){.bar{padding:10px 14px;flex-wrap:wrap;gap:6px}.bar h1{font-size:19px}.bar .btn{padding:6px 10px}.desk{grid-template-columns:1fr;padding:0 10px 10px}
+.tabs{display:flex;padding:0 10px 8px;gap:8px}.tabs button{flex:1}.tabs [aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+body[data-view=chat] .page,body[data-view=page] .chat{display:none}}
+</style>
+</head>
+<body data-view="chat">
+<header class="bar">
+  <h1>Portfolio Agent</h1>
+  <button class="btn plain" id="restart">Start over</button>
+  <button class="btn" id="undo" disabled>Undo</button>
+  <button class="btn" id="photo-btn" disabled>Add photo</button>
+  <button class="btn main" id="download" disabled>Download website</button>
+</header>
+<div class="tabs"><button class="btn" data-go="chat" aria-pressed="true">Chat</button><button class="btn" data-go="page" aria-pressed="false">Preview</button></div>
+<main class="desk">
+  <section class="chat" aria-label="Chat">
+    <div class="log" id="log" aria-live="polite"></div>
+    <form class="write" id="form">
+      <label class="hidden" for="text">Your message</label>
+      <textarea id="text" maxlength="3000" placeholder="Tell me about yourself" aria-label="Your message"></textarea>
+      <div class="row"><button type="button" class="btn" id="cv-btn">Upload CV</button><button class="btn main" id="send">Send</button></div>
+      <p class="note">Your messages and CV are sent to Google's AI, and Google may use them to improve its products. Remove private details such as ID numbers and home address first. Your photo stays in this browser.</p>
+    </form>
+  </section>
+  <section class="page" aria-label="Preview">
+    <div class="blank" id="blank"><h2>Your website appears here</h2><p>Tell the agent your name, what you do and one project. It writes the page while you talk.</p><button class="btn" id="example">Show an example</button></div>
+    <iframe id="frame" class="hidden" title="Preview of your portfolio" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+  </section>
+</main>
+<input type="file" id="cv-file" accept="application/pdf" class="hidden"><input type="file" id="photo-file" accept="image/*" class="hidden">
+<script>
+const $ = id => document.getElementById(id);
+const SLOT = '<div class="photo" id="photo"></div>', STORE = 'portfolio-agent-1';
+const STARTS = ['I am a student and I want my first portfolio', 'Import my projects from GitHub', 'What information do you need from me?'];
+let state = fresh(), busy = false;
+
+function fresh() { return { messages: [], portfolio: null, html: '', photo: '', past: [], example: false }; }
+function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* storage is full or blocked */ } }
+function load() { try { state = { ...fresh(), ...JSON.parse(localStorage.getItem(STORE) || '{}') }; } catch { state = fresh(); } }
+
+function page() {
+  if (!state.html || !state.photo) return state.html;
+  const img = `<img src="${state.photo}" alt="${state.portfolio.profile.name.replace(/[&"<>]/g, '')}">`;
+  return state.html.replace(SLOT, () => SLOT.replace('></div>', `>${img}</div>`));
+}
+function showPage() {
+  const ready = Boolean(state.html);
+  $('blank').classList.toggle('hidden', ready); $('frame').classList.toggle('hidden', !ready);
+  if (ready) $('frame').srcdoc = page();
+  $('download').disabled = !ready || busy; $('photo-btn').disabled = !ready || busy; $('undo').disabled = !state.past.length || busy;
+  $('photo-btn').textContent = state.photo ? 'Remove photo' : 'Add photo';
+}
+function bubble(message) {
+  const box = document.createElement('div');
+  box.className = `msg ${message.role}${message.error ? ' error' : ''}`;
+  box.append(message.label || message.content);
+  if (message.steps?.length) {
+    const list = document.createElement('ul'); list.className = 'steps';
+    for (const step of message.steps) { const li = document.createElement('li'); li.textContent = step.text; if (!step.ok) li.className = 'no'; list.append(li); }
+    box.append(list);
+  }
+  return box;
+}
+function showChat() {
+  const log = $('log'); log.replaceChildren();
+  log.append(bubble({ role: 'assistant', content: 'Hi! I build your portfolio while we talk. What is your name, and what do you do or study?' }));
+  if (!state.messages.length) {
+    const starts = document.createElement('div'); starts.className = 'starts';
+    for (const text of STARTS) { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.onclick = () => send(text); starts.append(b); }
+    log.append(starts);
+  }
+  state.messages.forEach(m => log.append(bubble(m)));
+  if (busy) { const w = document.createElement('div'); w.className = 'msg wait'; w.textContent = 'Working on it'; log.append(w); }
+  log.scrollTop = log.scrollHeight;
+}
+function show() { showChat(); showPage(); $('send').disabled = $('cv-btn').disabled = $('restart').disabled = busy; }
+
+async function call(url, options) {
+  let response;
+  try { response = await fetch(url, options); } catch { throw new Error('No connection to the server. Try again.'); }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Something went wrong. Try again.');
+  return data;
+}
+const json = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+async function send(content, label) {
+  content = content.trim(); if (!content || busy) return;
+  if (state.example) state = fresh();
+  state.messages = state.messages.filter(m => !m.error); state.messages.push({ role: 'user', content, label });
+  busy = true; show();
+  try {
+    const history = state.messages.map(({ role, content }) => ({ role, content }));
+    const result = await call('/api/chat', json({ messages: history, portfolio: state.portfolio }));
+    state.messages.push({ role: 'assistant', content: result.reply, steps: result.steps });
+    if (result.steps.some(s => s.ok)) change(result);
+  } catch (error) {
+    state.messages.pop(); if (!label) $('text').value = content;
+    state.messages.push({ role: 'assistant', content: error.message, error: true });
+  }
+  busy = false; save(); show(); $('text').focus();
+}
+function change({ portfolio, html }) {
+  if (JSON.stringify(portfolio) === JSON.stringify(state.portfolio)) return;
+  state.past = [...state.past, { portfolio: state.portfolio, html: state.html }].slice(-15);
+  state.portfolio = portfolio; state.html = html;
+}
+
+$('form').onsubmit = e => { e.preventDefault(); const text = $('text').value; if (!text.trim() || busy) return; $('text').value = ''; send(text); };
+$('text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); } };
+$('undo').onclick = () => { const old = state.past.pop(); state.portfolio = old.portfolio; state.html = old.html; state.example = false; save(); show(); };
+$('restart').onclick = () => { if (!state.messages.length && !state.html || confirm('Delete this chat and portfolio from your browser?')) { state = fresh(); save(); show(); } };
+$('example').onclick = async () => { try { change(await call('/api/example')); state.example = true; state.messages.push({ role: 'assistant', content: 'This is an invented person. Write your first message, and I will start a new page for you.' }); } catch (e) { state.messages.push({ role: 'assistant', content: e.message, error: true }); } show(); };
+$('download').onclick = () => {
+  const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([page()], { type: 'text/html' }));
+  link.download = 'index.html'; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+};
+$('cv-btn').onclick = () => $('cv-file').click();
+$('cv-file').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+  const body = new FormData(); body.append('file', file);
+  try { const { text } = await call('/api/cv', { method: 'POST', body }); send('Here is my CV. Please fill in my portfolio from it.\n\n' + text, `CV added: ${file.name}`); }
+  catch (error) { state.messages.push({ role: 'assistant', content: error.message, error: true }); show(); }
+};
+$('photo-btn').onclick = () => { if (state.photo) { state.photo = ''; save(); show(); } else $('photo-file').click(); };
+$('photo-file').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+  try {
+    const image = await createImageBitmap(file), side = Math.min(image.width, image.height), canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 360;
+    canvas.getContext('2d').drawImage(image, (image.width - side) / 2, (image.height - side) / 4, side, side, 0, 0, 360, 360);
+    state.photo = canvas.toDataURL('image/jpeg', .86); save();
+  } catch { state.messages.push({ role: 'assistant', content: 'This picture could not be opened. Try a JPG or PNG.', error: true }); }
+  show();
+};
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { document.body.dataset.view = b.dataset.go; document.querySelectorAll('[data-go]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+load(); show();
+</script>
+</body>
+</html>

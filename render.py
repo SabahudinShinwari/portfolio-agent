@@ -1,0 +1,168 @@
+"""Turns the portfolio data into one complete HTML page. No AI is used here."""
+from html import escape
+
+from portfolio import normalise
+
+BACKGROUNDS = {"paper": "#FBFBF8", "night": "#12161D", "bold": "#FFFFFF"}
+FONTS = {
+    "paper": ("Newsreader:opsz,wght@6..72,400;6..72,500", "'Newsreader', Georgia, serif", "Source+Sans+3:wght@400;600",
+              "'Source Sans 3', 'Segoe UI', sans-serif"),
+    "night": ("Sora:wght@400;600", "'Sora', 'Segoe UI', sans-serif", "Figtree:wght@400;600",
+              "'Figtree', 'Segoe UI', sans-serif"),
+    "bold": ("Archivo:wght@500;800", "'Archivo', 'Arial Black', sans-serif", "Archivo:wght@400;500",
+             "'Archivo', 'Segoe UI', sans-serif"),
+}
+PHOTO_SLOT = '<div class="photo" id="photo"></div>'
+
+
+def _rgb(colour):
+    return [int(colour[i:i + 2], 16) for i in (1, 3, 5)]
+
+
+def _light(colour):
+    parts = [c / 255 for c in _rgb(colour)]
+    parts = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts]
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+
+def contrast(a, b):
+    high, low = sorted((_light(a), _light(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def readable(colour, background, target=4.5):
+    """Make a colour a little darker or lighter until text in this colour is easy to read."""
+    towards = 0 if _light(background) > 0.18 else 255
+    for step in range(21):
+        mixed = "#" + "".join(f"{round(c + (towards - c) * step / 20):02X}" for c in _rgb(colour))
+        if contrast(mixed, background) >= target:
+            return mixed
+    return mixed
+
+
+CSS = """
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.6 var(--body);-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
+h1,h2,h3{font-family:var(--head);line-height:1.15;margin:0;text-wrap:balance}p{margin:0;text-wrap:pretty}ul{margin:0;padding:0;list-style:none}
+a{color:var(--accent);text-underline-offset:3px}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.wrap{width:min(1000px,100% - 48px);margin:0 auto}
+.photo:empty{display:none}.photo img{display:block;width:132px;height:132px;object-fit:cover}
+.links{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:22px}
+header .about{margin-top:20px;max-width:64ch}.headline{margin-top:10px;font-size:21px;line-height:1.4;max-width:46ch}
+.item h3{font-size:20px}.meta{color:var(--soft);font-size:15.5px;margin-top:3px}.item p+p,.item .text{margin-top:8px;max-width:66ch}
+.tech{margin-top:10px;color:var(--soft);font-size:15px}.item .links{margin-top:10px}
+.skills div+div{margin-top:10px}.skills strong{font-weight:600}
+footer{padding:36px 0 52px;color:var(--soft);font-size:15px}
+.paper header{padding:88px 0 56px}.paper h1{font-size:clamp(42px,7vw,66px);font-weight:400;letter-spacing:-.015em}
+.paper h2{font-size:25px;font-weight:400;color:var(--accent)}.paper h3{font-weight:500;font-size:22px}
+.paper section{display:grid;grid-template-columns:210px 1fr;gap:32px;padding:38px 0;border-top:1px solid var(--line)}
+.paper .item+.item{margin-top:30px}.paper .photo{margin-bottom:26px}.paper .photo img{border-radius:50%}
+.night header{padding:84px 0 44px}.night h1{font-size:clamp(36px,6vw,56px);font-weight:600;letter-spacing:-.025em}
+.night h2{font-size:22px;font-weight:600;margin-bottom:20px}.night h3{font-weight:600;font-size:18px}.night section{padding:34px 0}
+.night .headline{color:var(--accent)}.night .photo{margin-bottom:24px}.night .photo img{border-radius:22px}
+.night .projects .items{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:16px}
+.night .projects .item{background:var(--panel);border-radius:14px;padding:24px}
+.night section:not(.projects) .item{padding:18px 0;border-top:1px solid var(--line)}
+.bold .top{background:var(--block);color:var(--on-block)}.bold header{padding:76px 0 68px}.bold header a{color:inherit}.bold header a:focus-visible{outline-color:currentColor}
+.bold h1{font-size:clamp(46px,9.5vw,104px);font-weight:800;letter-spacing:-.045em;line-height:.95}
+.bold .headline{font-size:24px;font-weight:500;margin-top:22px}.bold .photo{margin-bottom:28px}.bold .photo img{border-radius:0;width:150px;height:150px}
+.bold h2{font-size:clamp(30px,4.6vw,46px);font-weight:800;letter-spacing:-.03em;margin-bottom:24px}.bold h3{font-weight:800;font-size:22px;letter-spacing:-.01em}
+.bold section{padding:52px 0 10px}.bold .item{padding:20px 0;border-top:3px solid var(--ink)}
+@media(max-width:680px){body{font-size:16.5px}.paper header,.night header,.bold header{padding-top:52px}.paper section{grid-template-columns:1fr;gap:16px}.wrap{width:min(1000px,100% - 40px)}}
+@media print{.bold .top{background:none;color:var(--ink)}}
+"""
+
+
+def _link(url, label):
+    return f'<a href="{escape(url, quote=True)}" target="_blank" rel="noopener">{escape(label)}</a>'
+
+
+def _items(section, items):
+    html = []
+    for item in items:
+        parts = [f"<h3>{escape(item['title'])}</h3>"]
+        meta = ", ".join(v for v in (item.get("organisation"), item.get("period")) if v)
+        if meta:
+            parts.append(f'<p class="meta">{escape(meta)}</p>')
+        if item["description"]:
+            parts.append(f'<p class="text">{escape(item["description"])}</p>')
+        if item.get("tech"):
+            parts.append(f'<p class="tech">Built with {escape(", ".join(item["tech"]))}</p>')
+        links = [_link(item[f], label) for f, label in (("link", "View live"), ("repo", "View code")) if item.get(f)]
+        if links:
+            parts.append(f'<p class="links">{"".join(links)}</p>')
+        html.append(f'<div class="item">{"".join(parts)}</div>')
+    return f'<div class="items">{"".join(html)}</div>'
+
+
+def _section(css_class, title, content):
+    return f'<section class="{css_class}"><h2>{title}</h2>{content}</section>'
+
+
+def render(raw):
+    data = normalise(raw)
+    profile, design = data["profile"], data["design"]
+    style = design["style"]
+    background = BACKGROUNDS[style]
+    dark = style == "night"
+    accent = readable(design["accent"], background)
+    block = design["accent"]
+    on_block = max(("#FFFFFF", "#111111"), key=lambda c: contrast(c, block))
+    head_url, head, body_url, body = FONTS[style]
+    variables = {
+        "bg": background, "ink": "#EDF0F4" if dark else "#1B1D21", "soft": "#A3ACB9" if dark else "#5B616B",
+        "line": "#2B323D" if dark else "#DEDFDA", "panel": "#1C222C", "accent": accent, "block": block,
+        "on-block": on_block, "head": head, "body": body,
+    }
+    css_vars = ";".join(f"--{k}:{v}" for k, v in variables.items())
+    name = profile["name"] or "Your name"
+
+    contact = []
+    if profile["email"]:
+        contact.append(f'<a href="mailto:{escape(profile["email"], quote=True)}">{escape(profile["email"])}</a>')
+    if profile["phone"]:
+        contact.append(f"<span>{escape(profile['phone'])}</span>")
+    contact += [_link(profile[f], label) for f, label in
+                (("linkedin", "LinkedIn"), ("github", "GitHub"), ("website", "Website")) if profile[f]]
+
+    top = [PHOTO_SLOT, f"<h1>{escape(name)}</h1>"]
+    if profile["headline"]:
+        top.append(f'<p class="headline">{escape(profile["headline"])}</p>')
+    if profile["about"]:
+        top.append(f'<p class="about">{escape(profile["about"])}</p>')
+    if contact:
+        top.append(f'<div class="links">{"".join(contact)}</div>')
+
+    sections = []
+    if data["projects"]:
+        sections.append(_section("projects", "Projects", _items("projects", data["projects"])))
+    if data["skills"]:
+        groups = "".join(f'<div><strong>{escape(g["group"])}:</strong> {escape(", ".join(g["items"]))}</div>'
+                         for g in data["skills"])
+        sections.append(_section("skills", "Skills", f'<div class="list">{groups}</div>'))
+    for key, title in (("experience", "Experience"), ("education", "Education"), ("achievements", "Achievements")):
+        if data[key]:
+            sections.append(_section(key, title, _items(key, data[key])))
+
+    footer = escape(name) + (f", {escape(profile['location'])}" if profile["location"] else "")
+    description = escape(profile["headline"] or f"Portfolio of {name}", quote=True)
+    fonts = "&family=".join(dict.fromkeys((head_url, body_url)))
+    policy = ("default-src 'none'; img-src data:; style-src 'unsafe-inline' https://fonts.googleapis.com; "
+              "font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'")
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{policy}">
+<title>{escape(name)} | Portfolio</title>
+<meta name="description" content="{description}">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family={fonts}&display=swap">
+<style>:root{{{css_vars}}}{CSS}</style>
+</head>
+<body class="{style}">
+<div class="top"><header class="wrap">{"".join(top)}</header></div>
+<main class="wrap">{"".join(sections)}</main>
+<footer class="wrap">{footer}</footer>
+</body>
+</html>"""

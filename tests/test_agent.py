@@ -1,0 +1,176 @@
+import io
+import sys
+import urllib.error
+from pathlib import Path
+
+import pytest
+
+sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parent.parent)]
+
+import app as web
+from fake_ai import FakeAI
+from guard import FactCheck
+from portfolio import STYLES, empty_portfolio, normalise
+from render import BACKGROUNDS, contrast, readable, render
+from tools import ToolError, Toolbox
+
+REPOS = [{"name": "weather-bot", "description": "Daily weather", "language": "Python", "fork": False,
+          "html_url": "https://github.com/sam-dev/weather-bot", "homepage": ""},
+         {"name": "copied", "fork": True, "html_url": "https://github.com/sam-dev/copied"}]
+
+
+def toolbox(said, portfolio=None, github=lambda _name: REPOS):
+    return Toolbox(portfolio or empty_portfolio(), FactCheck(said), github)
+
+
+@pytest.fixture
+def ai(monkeypatch):
+    fake = FakeAI()
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setenv("LLM_BASE_URL", fake.url)
+    web.recent.clear()
+    return fake
+
+
+def talk(text, portfolio=None):
+    return web.app.test_client().post("/api/chat", json={
+        "messages": [{"role": "user", "content": text}], "portfolio": portfolio})
+
+
+# The fact check
+
+def test_true_facts_are_saved():
+    box = toolbox("I am Sam Lee from Penang. I know Python, JS and scikit-learn. mail sam@site.com")
+    box.run("update_profile", {"name": "Sam Lee", "location": "Penang", "email": "sam@site.com"})
+    box.run("set_skills", {"groups": [{"group": "Programming", "items": ["Python", "JavaScript", "sklearn"]}]})
+    assert box.portfolio["profile"]["name"] == "Sam Lee"
+    assert box.portfolio["skills"][0]["items"] == ["Python", "JavaScript", "sklearn"]
+
+
+@pytest.mark.parametrize("tool,arguments", [
+    ("set_skills", {"groups": [{"group": "AI", "items": ["Python", "TensorFlow"]}]}),
+    ("update_profile", {"email": "sam@invented.com"}),
+    ("update_profile", {"headline": "Award-winning expert developer"}),
+    ("update_profile", {"about": "I have 5 years of work behind me."}),
+    ("update_profile", {"linkedin": "https://linkedin.com/in/samlee"}),
+    ("save_item", {"section": "experience", "title": "Engineer", "organisation": "Google"}),
+    ("save_item", {"section": "projects", "title": "Shop", "tech": ["Java"]}),
+    ("import_github", {"username": "somebody-else"}),
+])
+def test_invented_facts_are_blocked(tool, arguments):
+    box = toolbox("I am Sam Lee. I know Python and JavaScript. I made a shop app.")
+    with pytest.raises(ToolError):
+        box.run(tool, arguments)
+    assert box.portfolio == empty_portfolio()
+    assert box.steps[-1]["ok"] is False
+
+
+def test_spelling_mistakes_can_be_corrected():
+    box = toolbox("i am studant of computr scince at Penang univercity")
+    box.run("save_item", {"section": "education", "title": "Computer Science", "organisation": "Penang University"})
+    assert box.portfolio["education"][0]["title"] == "Computer Science"
+
+
+# The tools
+
+def test_add_change_and_remove_an_item():
+    box = toolbox("My project is Bus Time. It is also called Bus Time Two")
+    item = box.run("save_item", {"section": "projects", "title": "Bus Time", "description": "Shows buses."})["saved"]
+    with pytest.raises(ToolError):
+        box.run("save_item", {"section": "projects", "title": "bus time"})
+    box.run("save_item", {"section": "projects", "id": item["id"], "title": "Bus Time Two"})
+    assert box.portfolio["projects"][0]["title"] == "Bus Time Two"
+    assert box.portfolio["projects"][0]["description"] == "Shows buses."
+    box.run("remove_item", {"section": "projects", "id": item["id"]})
+    assert box.portfolio["projects"] == []
+
+
+def test_github_projects_are_read_without_forks():
+    box = toolbox("my github is github.com/sam-dev")
+    found = box.run("import_github", {"username": "https://github.com/sam-dev/"})["projects"]
+    assert [p["title"] for p in found] == ["weather-bot"]
+    assert box.portfolio["projects"] == []
+    box.run("save_item", {"section": "projects", "title": "Weather Bot", "repo": found[0]["repo"], "tech": ["Python"]})
+    assert box.portfolio["projects"][0]["repo"] == "https://github.com/sam-dev/weather-bot"
+
+
+def test_github_problems_are_explained():
+    def missing(_name):
+        raise urllib.error.HTTPError("", 404, "", None, None)
+    with pytest.raises(ToolError, match="no user"):
+        toolbox("github sam-dev", github=missing).run("import_github", {"username": "sam-dev"})
+
+
+def test_bad_tool_use_gives_an_error_the_ai_can_read():
+    box = toolbox("hello")
+    for name, arguments in [("nothing", {}), ("remove_item", {"section": "projects"}), ("set_design", {"style": "x"}),
+                            ("set_design", {"accent": "blue"}), ("save_item", {"section": "jobs"})]:
+        with pytest.raises(ToolError):
+            box.run(name, arguments)
+
+
+# The web page
+
+@pytest.mark.parametrize("style", STYLES)
+def test_page_is_safe_and_readable(style):
+    html = render({"profile": {"name": "<script>alert(1)</script>", "website": "javascript:alert(1)"},
+                   "projects": [{"title": "A", "link": 'https://a.com/"onclick="x'}],
+                   "design": {"style": style, "accent": "#FFFF00"}})
+    assert "<script" not in html and "javascript:" not in html and 'onclick="x' not in html
+    assert contrast(readable("#FFFF00", BACKGROUNDS[style]), BACKGROUNDS[style]) >= 4.5
+
+
+def test_strange_data_does_not_break_anything():
+    for raw in (None, [], {"profile": 3, "skills": [1], "projects": ["x", {"title": ["a"]}], "design": "red"}):
+        assert normalise(raw) == empty_portfolio()
+
+
+# The agent loop
+
+def test_full_conversation(ai):
+    ai.answers = [
+        [("update_profile", {"name": "Sam Lee"}), ("set_skills", {"groups": [{"group": "AI", "items": ["PyTorch"]}]})],
+        [("set_design", {"style": "night", "accent": "#1f3a8a"})],
+        "Saved your name. Which skills do you have?",
+    ]
+    result = talk("I am Sam Lee, make it dark blue").get_json()
+    assert result["portfolio"]["profile"]["name"] == "Sam Lee"
+    assert result["portfolio"]["skills"] == []
+    assert [s["ok"] for s in result["steps"]] == [True, False, True]
+    assert 'class="night"' in result["html"]
+    # Gemini needs its own extra data back, and the AI must see why a fact was blocked.
+    second = ai.requests[1]["messages"]
+    assert second[2]["tool_calls"][0]["extra_content"]["google"]["thought_signature"] == "sig_0"
+    assert "never gave you" in second[4]["content"]
+
+
+def test_agent_stops_after_too_many_steps(ai):
+    ai.answers = [[("review_portfolio", {})]] * 7 + ["I stop here."]
+    assert talk("hello").get_json()["reply"] == "I stop here."
+    assert len(ai.requests) == 8 and "tools" not in ai.requests[-1]
+
+
+def test_broken_tool_arguments_do_not_crash(ai):
+    ai.answers = [[("update_profile", "{not json")], "Sorry, tell me again."]
+    assert talk("hello").status_code == 200
+
+
+@pytest.mark.parametrize("code,words", [(401, "key"), (429, "limit"), (400, "problem")])
+def test_ai_problems_are_shown_in_simple_words(ai, code, words):
+    ai.answers = [code] * 3
+    response = talk("hello")
+    assert response.status_code == 503 and words in response.get_json()["error"]
+
+
+def test_missing_key_and_message_limit(ai, monkeypatch):
+    monkeypatch.setattr(web, "MESSAGES_PER_HOUR", 1)
+    monkeypatch.delenv("GEMINI_API_KEY")
+    assert "key is missing" in talk("hello").get_json()["error"]
+    assert talk("hello").status_code == 429
+
+
+def test_wrong_files_are_refused():
+    client = web.app.test_client()
+    for content in (b"hello", b"%PDF-1.4 broken"):
+        response = client.post("/api/cv", data={"file": (io.BytesIO(content), "cv.pdf")})
+        assert response.status_code == 400 and response.get_json()["error"]
