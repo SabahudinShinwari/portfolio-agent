@@ -80,7 +80,7 @@ def chat_route():
     if too_many_messages():
         return problem("You sent many messages. Please wait a while and try again.", 429)
     try:
-        result = chat(history, normalise(data.get("portfolio")))
+        result = chat(history, normalise(data.get("portfolio")), data.get("github"))
     except AgentError as error:
         return problem(str(error), 503)
     result["html"] = render(result["portfolio"])
