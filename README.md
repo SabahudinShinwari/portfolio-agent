@@ -87,4 +87,3 @@ The tests use a pretend AI server, so they need no key.
 ## Built with
 
 Python, Flask, the Gemini API through the OpenAI library, pypdf, HTML, CSS and JavaScript.
-

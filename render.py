@@ -90,6 +90,7 @@ footer{padding:36px 0 52px;color:var(--soft);font-size:15px}
 .bold h2{font-size:clamp(30px,4.6vw,46px);font-weight:800;letter-spacing:-.03em;margin-bottom:24px}.bold h3{font-weight:800;font-size:22px;letter-spacing:-.01em}
 .bold section{padding:52px 0 10px}.bold .item{padding:20px 0;border-top:3px solid var(--ink)}
 @media(max-width:680px){body{font-size:16.5px}.paper header,.night header,.bold header{padding-top:52px}.paper section{grid-template-columns:1fr;gap:16px}.wrap{width:min(1000px,100% - 40px)}}
+@media(max-width:680px) and (hover:hover){html{scroll-padding-top:92px}nav .wrap{flex-wrap:wrap;padding:7px 0}nav a{padding:6px 0}}
 @media print{nav{display:none}.bold .top{background:none;color:var(--ink)}}
 """
 

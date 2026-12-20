@@ -89,6 +89,7 @@ body[data-left=edit] .talk,body[data-left=chat] .edit{display:none}
 const $ = id => document.getElementById(id);
 const SLOT = '<div class="photo" id="photo"></div>', STORE = 'portfolio-agent-1';
 const STARTS = ['I am a student and I want my first portfolio', 'Import my projects from GitHub', 'What information do you need from me?'];
+const EMPTY = { profile: {}, skills: [], projects: [], experience: [], education: [], certificates: [], achievements: [], design: { style: 'paper', accent: '#2347C5' } };
 let state = fresh(), busy = false, shown = '', place = 0;
 
 function fresh() { return { messages: [], portfolio: null, html: '', photo: '', pictures: {}, past: [], example: false, github: [] }; }
@@ -98,7 +99,7 @@ function save() {
   for (const id in state.pictures) if (!used.includes(`"${id}"`)) delete state.pictures[id];
   try { localStorage.setItem(STORE, JSON.stringify({ ...state, messages: state.messages.filter(m => !m.error) })); return true; } catch { return false; /* storage is full or blocked */ }
 }
-function load() { try { state = { ...fresh(), ...JSON.parse(localStorage.getItem(STORE) || '{}') }; state.messages = state.messages.filter(m => !m.error); } catch { state = fresh(); } }
+function load() { try { state = { ...fresh(), ...JSON.parse(localStorage.getItem(STORE) || '{}') }; state.messages = state.messages.filter(m => !m.error); if (state.portfolio) state.portfolio = { ...EMPTY, ...state.portfolio }; } catch { state = fresh(); } }
 
 const esc = text => text.replace(/[&"<>]/g, c => `&#${c.charCodeAt(0)};`);
 function page() {
@@ -201,7 +202,7 @@ function change({ portfolio, html }) {
 
 $('form').onsubmit = e => { e.preventDefault(); const text = $('text').value; if (!text.trim() || busy) return; $('text').value = ''; send(text); };
 $('text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); } };
-$('undo').onclick = async () => { await editing; if (!state.past.length) return; const old = state.past.pop(); state.portfolio = old.portfolio; state.html = old.html; state.example = false; save(); show(); };
+$('undo').onclick = async () => { await editing; if (!state.past.length) return; const old = state.past.pop(); state.portfolio = old.portfolio && { ...EMPTY, ...old.portfolio }; state.html = old.html; state.example = false; save(); show(); };
 $('restart').onclick = () => { if (!state.messages.length && !state.html || confirm('Delete this chat and portfolio from your browser?')) { state = fresh(); save(); show(); } };
 $('example').onclick = async () => { try { change(await call('/api/example')); state.example = true; state.messages.push({ role: 'assistant', content: 'This is an invented person. Write your first message or press Edit, and I will start a new page for you.' }); } catch (e) { state.messages.push({ role: 'assistant', content: e.message, error: true }); } show(); };
 $('download').onclick = async () => {
@@ -304,7 +305,7 @@ function one(section, item, index) {
 }
 function showEdit(restart) {
   // restart: take the saved data again, for example after the AI or Undo changed it.
-  if (restart || !draft) draft = structuredClone(state.portfolio) || { profile: {}, skills: [], projects: [], experience: [], education: [], certificates: [], achievements: [], design: { style: 'paper', accent: '#2347C5' } };
+  if (restart || !draft) draft = structuredClone(state.portfolio || EMPTY);
   const root = $('edit'), top = root.scrollTop;
   root.replaceChildren(el('h2', {}, 'Edit your page'), el('p', {}, 'Changes are saved when you leave a box. Press Undo if you make a mistake.'), el('p', { id: 'edit-note' }),
     fold('profile', 'About you', 'part', () => fields(PROFILE, draft.profile, 'profile')),
@@ -350,7 +351,7 @@ document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.datas
 load(); show();
 // Draw a saved page again, so old pages also get the newest design.
 const old = state.portfolio;
-if (old) call('/api/render', json({ portfolio: old })).then(r => { if (state.portfolio === old) { state.html = r.html; save(); showPage(); } }).catch(() => {});
+if (old) call('/api/render', json({ portfolio: old })).then(r => { if (state.portfolio === old) { state.portfolio = r.portfolio; state.html = r.html; save(); showPage(); } }).catch(() => {});
 </script>
 </body>
 </html>

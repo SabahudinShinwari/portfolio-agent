@@ -1,7 +1,7 @@
 """Reading a CV: clean the text, find hidden links, and check that the agent did not forget anything."""
 import re
 
-from guard import SMALL_WORDS, squeeze, words
+from guard import MONTH, SMALL_WORDS, FactCheck, squeeze, words
 from portfolio import SECTIONS, known_facts
 
 HEADINGS = ("education", "experience", "skills", "projects", "certificat", "objective", "summary", "employment",
@@ -10,6 +10,7 @@ MORE_HEADINGS = ("training", "courses", "honours", "honors", "profile", "about",
 REFERENCES = re.compile(r"^[ \t]*(?:references?|referees?)[ \t]*:?[ \t]*$.*", re.I | re.M | re.S)
 LINKS_TITLE = "Links in this file:"
 LABEL = re.compile(r"^([A-Z][\w &/,-]{1,40}):(?!:)\s*")
+YEAR = re.compile(r"\b(?:19|20)\d\d\b")
 BULLET = re.compile(r"^[•▪●◦*–-]\s*")
 
 
@@ -97,10 +98,32 @@ def not_used_yet(text, portfolio):
             missing.append(f'the words "{team}" in the description of that work')
     for section in SECTIONS[1:]:
         for item in portfolio[section]:
-            empty = [name for name, key in (("place or organisation", "organisation"), ("date", "period")) if not item[key]]
-            if empty:
-                missing.append(f'{" and ".join(empty)} of "{item["title"]}" in {section}, if the CV gives it')
+            if not item["organisation"]:
+                missing.append(f'place or organisation of "{item["title"]}" in {section}, if the CV gives it')
+            dated = next((line for _, line in _lines(text) if _same(item["title"], line) and YEAR.search(line)), None)
+            if dated and not item["period"]:
+                missing.append(f'date of "{item["title"]}" in {section}. The CV says: {dated}')
     return missing[:45]
+
+
+def date_is_elsewhere(text, title, period):
+    """True if the CV shows this item with no date or another date, so the AI took the date from a different item."""
+    lines = [line.strip() for line in text.split(LINKS_TITLE)[0].splitlines() if line.strip()]
+    dated = [line for line in lines if YEAR.search(line)]
+    if sum(_only_date(line) for line in dated) * 2 > len(dated):
+        return False  # this CV keeps its dates in a separate column, so the lines say nothing
+    places = [i for i, line in enumerate(lines) if _same(title, line)]
+    for i in places:
+        near = lines[i:i + 2] + ([lines[i - 1]] if i and _only_date(lines[i - 1]) else [])
+        if i + 1 < len(lines) and BULLET.match(lines[i]) and BULLET.match(lines[i + 1]):
+            near.remove(lines[i + 1])  # the next point of a list is another item
+        if not FactCheck("\n".join(near)).check_period(period):
+            return False
+    return bool(places)
+
+
+def _only_date(line):
+    return bool(YEAR.search(line)) and len(re.findall(r"[^\W\d]{3,}", re.sub(MONTH, "", line.lower()))) < 2
 
 
 def _same(title, line):

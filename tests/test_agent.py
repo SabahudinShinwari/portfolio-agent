@@ -9,7 +9,7 @@ sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parent.parent)]
 
 import app as web
 from fake_ai import FakeAI
-from cv import looks_like_cv, not_used_yet, without_references
+from cv import date_is_elsewhere, looks_like_cv, not_used_yet, without_references
 from guard import FactCheck, separate
 from portfolio import STYLES, empty_portfolio, normalise
 from render import BACKGROUNDS, contrast, night_colours, readable, render
@@ -155,7 +155,8 @@ def test_full_conversation(ai):
 
 def test_github_projects_are_remembered_in_the_next_message(ai, monkeypatch):
     """This went wrong in the first real test: real links were blocked one message later."""
-    monkeypatch.setattr(web.chat.__globals__["Toolbox"].__init__, "__defaults__", (lambda _name: REPOS, None))
+    defaults = (lambda _name: REPOS, *Toolbox.__init__.__defaults__[1:])
+    monkeypatch.setattr(Toolbox.__init__, "__defaults__", defaults)
     ai.answers = [[("import_github", {"username": "sam-dev"})], "I found **weather-bot**. Add it?",
                   [("add_github_projects", {"names": ["Weather Bot", "unknown"]})], "Added."]
     client = web.app.test_client()
@@ -320,7 +321,7 @@ def test_agent_is_asked_once_to_finish_a_cv(ai):
                   [("set_skills", {"groups": [{"group": "Professional Skills", "items": ["Leadership", "Teamwork"]}]})],
                   "Your CV is on the page."]
     result = talk(LONG_CV).get_json()
-    assert result["reply"] == "Your CV is on the page."
+    assert "2 skills and 1 school or degree" in result["reply"]  # Python counts, so the AI cannot say too much
     assert result["portfolio"]["skills"][0]["items"] == ["Leadership", "Teamwork"]
     assert "Automatic check" in ai.requests[2]["messages"][-1]["content"] and len(ai.requests) == 4
 
@@ -371,3 +372,44 @@ def test_editing_by_hand_needs_no_ai_and_keeps_ids():
     result = web.app.test_client().post("/api/render", json={"portfolio": {
         "profile": {"name": "Sam"}, "projects": [{"id": "abc123", "title": "Bus"}, {"id": "new111", "title": ""}]}}).get_json()
     assert [p["id"] for p in result["portfolio"]["projects"]] == ["abc123"] and "Bus" in result["html"]
+
+
+# Problems found with the real AI
+
+@pytest.mark.parametrize("title,period,wrong", [
+    ("One-Month Mentorship Program", "2026", True), ("Full Stack Course", "Jun 2026", False),
+    ("Volunteer Teacher", "Sep 2020 - Aug 2021", False), ("Volunteer Teacher", "2026", True),
+    ("Designer", "2019 - 2020", False), ("Not in the CV", "2026", False)])
+def test_a_date_must_belong_to_its_item(title, period, wrong):
+    cv = """Work
+Volunteer Teacher Sep 2020 - Aug 2021
+Hilltop School in the north
+Designer
+Small Studio in Penang 2019 - 2020
+Training
+\u2022 Full Stack Course, SkillPlace Jun 2026
+\u2022 One-Month Mentorship Program, Bridge Group
+\u2022 Paper Workshop, Paper Club Jun 2026"""
+    assert date_is_elsewhere(cv, title, period) is wrong
+
+
+def test_dates_in_their_own_column_are_accepted():
+    cv = "Teacher\nHilltop School\nDesigner\nSmall Studio\n2020 - 2021\n2019 - 2020"
+    assert not date_is_elsewhere(cv, "Designer", "2019 - 2020")
+
+
+def test_wrong_dates_are_not_saved_but_the_person_can_give_them_later(ai):
+    program = {"section": "certificates", "title": "One-Month Mentorship Program", "period": "2026"}
+    cv = LONG_CV + "\nOne-Month Mentorship Program, Bridge Group"
+    ai.answers = [[("save_item", program)], "Done", "Done"]
+    assert talk(cv).get_json()["portfolio"]["certificates"] == []
+    ai.answers = [[("save_item", program)], "Saved."]
+    later = web.app.test_client().post("/api/chat", json={"messages": [
+        {"role": "user", "content": cv}, {"role": "user", "content": "The mentorship was in 2026"}]}).get_json()
+    assert later["portfolio"]["certificates"][0]["period"] == "2026"
+
+
+def test_a_semester_is_not_a_date():
+    box = toolbox("Dean's List, Year 1 Semester 1")
+    box.run("save_item", {"section": "achievements", "title": "Dean's List", "period": "Year 1 Semester 1"})
+    assert box.portfolio["achievements"][0]["period"] == ""

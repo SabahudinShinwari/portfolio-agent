@@ -95,6 +95,11 @@ class FactCheck:
                 return []
         return [f'the date "{text}"']
 
+    @staticmethod
+    def is_date(text):
+        """'Year 1 Semester 1' is not a date. "2024", "Mar 2025" and "Present" are."""
+        return not re.search(r"\d", text) or bool(re.search(r"\b(?:19|20)\d\d\b|" + MONTH, text.lower()))
+
     def check_sentence(self, text):
         """Free text may be reworded, but new numbers, links and big claims are not allowed."""
         problems = self.check_numbers(text)

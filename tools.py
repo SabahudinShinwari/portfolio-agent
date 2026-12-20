@@ -5,6 +5,7 @@ import re
 import urllib.error
 import urllib.request
 
+from cv import date_is_elsewhere
 from guard import SMALL_WORDS, squeeze, words
 from portfolio import (ITEM_FIELDS, LINK_FIELDS, MAX_ITEMS, PROFILE_FIELDS, SECTIONS, STYLES, clean_github,
                        clean_item, known_facts, normalise)
@@ -38,9 +39,11 @@ def says_nothing_new(description, title):
 
 
 class Toolbox:
-    def __init__(self, portfolio, facts, github=fetch_github, repos=None):
+    def __init__(self, portfolio, facts, github=fetch_github, repos=None, cv="", said=None):
         self.portfolio = normalise(portfolio)
         self.facts = facts
+        self.cv = cv  # the text of a CV, if the person gave one
+        self.said = said  # facts from normal messages, without the CV
         self.github = github
         self.repos = clean_github(repos)  # GitHub projects read now or earlier in this chat
         if self.repos:
@@ -125,7 +128,14 @@ class Toolbox:
             raise ToolError("Every item needs a title.")
         if not old and any(item["title"].lower() == new["title"].lower() for item in items):
             raise ToolError(f'"{new["title"]}" is already in {section}. Use its id to change it.')
-        self._stop_if_invented([p for f in fields for p in self._check_field(f, new[f])], new["title"])
+        if "period" in fields and not self.facts.is_date(new["period"]):
+            new["period"] = ""
+        problems = [p for f in fields for p in self._check_field(f, new[f])]
+        if ("period" in fields and new["period"] and not problems and self.cv
+                and date_is_elsewhere(self.cv, new["title"], new["period"])
+                and not (self.said and not self.said.check_period(new["period"]))):
+            problems.append(f'the date "{new["period"]}"')
+        self._stop_if_invented(problems, new["title"])
         if section != "projects" and says_nothing_new(new["description"], new["title"]):
             new["description"] = ""
         if old:

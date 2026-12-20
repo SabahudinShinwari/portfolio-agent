@@ -7,7 +7,7 @@ from openai import APIConnectionError, APIStatusError, OpenAI, RateLimitError
 
 from cv import looks_like_cv, not_used_yet
 from guard import FactCheck, separate
-from portfolio import clean_github, known_facts, normalise
+from portfolio import SECTIONS, clean_github, known_facts, normalise
 from tools import TOOL_LIST, ToolError, Toolbox
 
 MAX_STEPS = 8
@@ -53,7 +53,20 @@ CHECK = """Automatic check, not written by the person. These parts of the CV are
 
 Save what belongs in a portfolio: skills (send set_skills with all groups, old and new), projects, jobs,
 certificates, awards, places and dates. Change items that are already there by their id, and do not add anything twice.
-Descriptions may stay short. Then write your reply to the person. Do not mention this check."""
+Descriptions may stay short. Many items have no date or place in the CV: leave those empty, never guess.
+Then write "Done"."""
+
+
+def cv_summary(portfolio):
+    """The answer after reading a CV. Python counts, so the numbers are always true."""
+    parts = [(len(portfolio["projects"]), "project"), (sum(len(g["items"]) for g in portfolio["skills"]), "skill"),
+             (len(portfolio["experience"]), "job or volunteer role"), (len(portfolio["education"]), "school or degree"),
+             (len(portfolio["certificates"]), "certificate"), (len(portfolio["achievements"]), "achievement")]
+    many = {"job or volunteer role": "jobs and volunteer roles", "school or degree": "schools and degrees"}
+    found = [f"{n} {name if n == 1 else many.get(name, name + 's')}" for n, name in parts if n]
+    listed = " and ".join(filter(None, [", ".join(found[:-1]), *found[-1:]]))
+    return (f"I read your CV. Your page now has {listed}. Please check that everything is right.\n\n"
+            "Press Edit to change something or to add certificate pictures. You can also ask me for another colour or style.")
 
 
 class AgentError(Exception):
@@ -106,13 +119,16 @@ def chat(history, portfolio, github=None, client=None, toolbox=None):
     if toolbox is None:
         portfolio = normalise(portfolio)
         said = [m["content"] for m in history if m["role"] == "user"]
-        toolbox = Toolbox(portfolio, FactCheck(*said, known_facts(portfolio)), repos=clean_github(github))
+        files = [separate(text) for text in said if looks_like_cv(text)]
+        toolbox = Toolbox(portfolio, FactCheck(*said, known_facts(portfolio)), repos=clean_github(github),
+                          cv="\n".join(files), said=FactCheck(*(t for t in said if not looks_like_cv(t))))
     state = json.dumps(toolbox.portfolio, ensure_ascii=False)
     if toolbox.repos:
         state += "\n\nGitHub projects already read (JSON):\n" + json.dumps(toolbox.repos, ensure_ascii=False)
     messages = [{"role": "system", "content": INSTRUCTIONS + state}, *history]
 
     cv = separate(history[-1]["content"]) if looks_like_cv(history[-1]["content"]) else ""
+    from_cv = bool(cv)
     reply = ""
     for step in range(MAX_STEPS):
         message = ask_ai(client, messages, use_tools=step < MAX_STEPS - 1)
@@ -137,6 +153,8 @@ def chat(history, portfolio, github=None, client=None, toolbox=None):
     if not reply.strip():
         reply = "Done. Look at the preview." if any(s["ok"] for s in toolbox.steps) else "Sorry, please say that again."
     reply = re.sub(r"\*\*|`|^#+ ", "", reply, flags=re.M)  # some models still write Markdown
+    if from_cv and any(toolbox.portfolio[s] for s in ("skills", *SECTIONS)) and any(s["ok"] for s in toolbox.steps):
+        reply = cv_summary(toolbox.portfolio)
     left_out = toolbox.left_out()
     if toolbox.steps and not any(step["ok"] for step in toolbox.steps):
         # The AI sometimes says "I added it" although everything was blocked. The user must know the truth.
