@@ -5,8 +5,9 @@ import re
 import urllib.error
 import urllib.request
 
-from portfolio import (ITEM_FIELDS, LINK_FIELDS, MAX_ITEMS, PROFILE_FIELDS, SECTIONS, STYLES, clean_item,
-                       clean_text, normalise)
+from guard import squeeze
+from portfolio import (ITEM_FIELDS, LINK_FIELDS, MAX_ITEMS, PROFILE_FIELDS, SECTIONS, STYLES, clean_github,
+                       clean_item, normalise)
 
 NAME_FIELDS = ("name", "location", "title", "organisation")
 
@@ -27,16 +28,20 @@ def fetch_github(username):
 
 
 class Toolbox:
-    def __init__(self, portfolio, facts, github=fetch_github):
+    def __init__(self, portfolio, facts, github=fetch_github, repos=None):
         self.portfolio = normalise(portfolio)
         self.facts = facts
         self.github = github
+        self.repos = clean_github(repos)  # GitHub projects read now or earlier in this chat
+        if self.repos:
+            self.facts.add(json.dumps(self.repos))
         self.steps = []  # shown to the user, so they can see what the agent did
 
     def run(self, name, arguments):
         actions = {
             "update_profile": self.update_profile, "save_item": self.save_item, "remove_item": self.remove_item,
             "set_skills": self.set_skills, "set_design": self.set_design, "import_github": self.import_github,
+            "add_github_projects": self.add_github_projects,
             "review_portfolio": self.review_portfolio,
         }
         if name not in actions:
@@ -49,7 +54,9 @@ class Toolbox:
     def _stop_if_invented(self, problems):
         if problems:
             listed = ", ".join(dict.fromkeys(problems))
-            self.steps.append({"ok": False, "text": f"Blocked by the fact check: {listed}"})
+            step = {"ok": False, "text": f"Blocked by the fact check: {listed}"}
+            if step not in self.steps:
+                self.steps.append(step)
             raise ToolError(f"Not saved. The person never gave you {listed}. Ask them, or leave it out.")
 
     def _check_field(self, field, value):
@@ -141,14 +148,37 @@ class Toolbox:
                             else "GitHub is busy now. Ask the person to describe the projects.") from error
         except (OSError, ValueError) as error:
             raise ToolError("GitHub did not answer. Ask the person to describe the projects.") from error
-        found = [{
-            "title": clean_text(r.get("name")), "description": clean_text(r.get("description") or "", 300),
-            "language": clean_text(r.get("language") or ""), "repo": clean_text(r.get("html_url"), 300),
-            "link": clean_text(r.get("homepage") or "", 300),
-        } for r in repos if isinstance(r, dict) and not r.get("fork")][:20]
-        self.facts.add(json.dumps(found))
-        self.steps.append({"ok": True, "text": f"Read {len(found)} public projects from GitHub"})
-        return {"projects": found, "note": "Nothing is added yet. Ask which projects to add, unless they already said."}
+        self.repos = clean_github([{**r, "repo": r.get("html_url"), "link": r.get("homepage")}
+                                   for r in repos if isinstance(r, dict) and not r.get("fork")])
+        self.facts.add(json.dumps(self.repos))
+        self.steps.append({"ok": True, "text": f"Read {len(self.repos)} public projects from GitHub"})
+        return {"projects": self.repos,
+                "note": "Nothing is added yet. Ask which projects to add, unless they already said."}
+
+    def add_github_projects(self, names):
+        """Copy projects straight from GitHub, so the links and languages are always right."""
+        if not self.repos:
+            raise ToolError("No GitHub projects were read yet. Use import_github first.")
+        saved, missing = [], []
+        for name in names if isinstance(names, list) else [names]:
+            repo = next((r for r in self.repos if squeeze(r["name"]) == squeeze(str(name))), None)
+            if not repo:
+                missing.append(str(name))
+                continue
+            title = " ".join(w.capitalize() if w.islower() else w for w in re.split(r"[-_]+", repo["name"]) if w)
+            items = self.portfolio["projects"]
+            old = next((i for i in items if squeeze(i["title"]) == squeeze(title)), None)
+            if not old and len(items) >= MAX_ITEMS:
+                raise ToolError(f"projects is full ({MAX_ITEMS} items). Remove one first.")
+            facts = {"title": title, "description": repo["description"], "repo": repo["repo"], "link": repo["link"],
+                     "tech": [repo["language"]] if repo["language"] else []}
+            if old:
+                old.update({k: v for k, v in facts.items() if v and not (k in ("description", "tech") and old[k])})
+            else:
+                items.append(clean_item("projects", facts))
+            self.steps.append({"ok": True, "text": f'{"Completed" if old else "Added"} {title} from GitHub'})
+            saved.append(old or items[-1])
+        return {"saved": saved, "not_found": missing}
 
     def review_portfolio(self):
         p, missing = self.portfolio, []
@@ -195,5 +225,8 @@ TOOL_LIST = [
           {"style": {"type": "string", "enum": list(STYLES)}, "accent": TEXT}),
     _tool("import_github", "Read a person's public GitHub projects. It does not add them to the portfolio.",
           {"username": TEXT}, ["username"]),
+    _tool("add_github_projects", "Add projects that import_github found, with their real links. Also fills in missing "
+          "links of projects that are already there. Use this instead of save_item for GitHub projects.",
+          {"names": TEXT_LIST}, ["names"]),
     _tool("review_portfolio", "List what is still missing in the portfolio.", {}),
 ]

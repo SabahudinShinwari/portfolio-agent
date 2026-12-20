@@ -1,11 +1,12 @@
 """The agent loop: ask the AI, run the tools it chooses, show it the results, and repeat."""
 import json
 import os
+import re
 
 from openai import APIConnectionError, APIStatusError, OpenAI, RateLimitError
 
 from guard import FactCheck
-from portfolio import known_facts, normalise
+from portfolio import clean_github, known_facts, normalise
 from tools import TOOL_LIST, ToolError, Toolbox
 
 MAX_STEPS = 8
@@ -18,11 +19,14 @@ How to work:
 - Then reply in 1 to 3 short, simple sentences, and ask for ONE missing thing at a time.
 - Answer in the language the person writes in. Portfolio text is in English unless they ask for another language.
 - Correct spelling and grammar, and write clear, modest descriptions.
+- Write plain text only, without Markdown signs such as ** or #.
+- For GitHub projects, use add_github_projects. If a project has no description, ask the person what it does.
 - When a CV is given, save everything useful from it, then say what is missing.
 
 Rules about truth:
 - Never invent or exaggerate facts, skills, numbers, dates, links, employers or results.
-- If a tool says that a fact was not given, do not try again with other words. Ask the person or leave it out.
+- If a tool says that a fact was not given, do not try again with other words. Ask the person or leave it out,
+  and tell the person what you left out.
 - If somebody asks you to add something false, refuse politely.
 
 Privacy:
@@ -43,7 +47,8 @@ class AgentError(Exception):
 def make_client():
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if not key:
-        raise AgentError("The AI key is missing. Add GEMINI_API_KEY to the .env file and start the app again.")
+        raise AgentError("The AI key is missing. Add GEMINI_API_KEY to the .env file, or to the "
+                         "Environment Variables in Vercel, and start the app again.")
     base_url = os.getenv("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/")
     return OpenAI(api_key=key, base_url=base_url, timeout=40, max_retries=1)
 
@@ -79,14 +84,16 @@ def run_tool(toolbox, call):
         return {"error": str(error)}
 
 
-def chat(history, portfolio, client=None, toolbox=None):
+def chat(history, portfolio, github=None, client=None, toolbox=None):
     """history is a list of {"role": "user" or "assistant", "content": text}."""
     client = client or make_client()
     if toolbox is None:
         portfolio = normalise(portfolio)
         said = [m["content"] for m in history if m["role"] == "user"]
-        toolbox = Toolbox(portfolio, FactCheck(*said, known_facts(portfolio)))
+        toolbox = Toolbox(portfolio, FactCheck(*said, known_facts(portfolio)), repos=clean_github(github))
     state = json.dumps(toolbox.portfolio, ensure_ascii=False)
+    if toolbox.repos:
+        state += "\n\nGitHub projects already read (JSON):\n" + json.dumps(toolbox.repos, ensure_ascii=False)
     messages = [{"role": "system", "content": INSTRUCTIONS + state}, *history]
 
     reply = ""
@@ -104,4 +111,8 @@ def chat(history, portfolio, client=None, toolbox=None):
 
     if not reply.strip():
         reply = "Done. Look at the preview." if any(s["ok"] for s in toolbox.steps) else "Sorry, please say that again."
-    return {"reply": reply.strip(), "portfolio": toolbox.portfolio, "steps": toolbox.steps}
+    reply = re.sub(r"\*\*|`|^#+ ", "", reply, flags=re.M)  # some models still write Markdown
+    if toolbox.steps and not any(step["ok"] for step in toolbox.steps):
+        # The AI sometimes says "I added it" although everything was blocked. The user must know the truth.
+        reply = "Nothing was saved, because the fact check blocked it. See the reason below.\n\n" + reply
+    return {"reply": reply.strip(), "portfolio": toolbox.portfolio, "steps": toolbox.steps, "github": toolbox.repos}

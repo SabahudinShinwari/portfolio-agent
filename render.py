@@ -1,9 +1,10 @@
 """Turns the portfolio data into one complete HTML page. No AI is used here."""
+import colorsys
 from html import escape
 
 from portfolio import normalise
 
-BACKGROUNDS = {"paper": "#FBFBF8", "night": "#12161D", "bold": "#FFFFFF"}
+BACKGROUNDS = {"paper": "#FBFBF8", "bold": "#FFFFFF"}
 FONTS = {
     "paper": ("Newsreader:opsz,wght@6..72,400;6..72,500", "'Newsreader', Georgia, serif", "Source+Sans+3:wght@400;600",
               "'Source Sans 3', 'Segoe UI', sans-serif"),
@@ -31,13 +32,25 @@ def contrast(a, b):
 
 
 def readable(colour, background, target=4.5):
-    """Make a colour a little darker or lighter until text in this colour is easy to read."""
-    towards = 0 if _light(background) > 0.18 else 255
-    for step in range(21):
-        mixed = "#" + "".join(f"{round(c + (towards - c) * step / 20):02X}" for c in _rgb(colour))
-        if contrast(mixed, background) >= target:
-            return mixed
-    return mixed
+    """Make a colour darker or lighter, but keep its hue, until text in this colour is easy to read."""
+    hue, light, strength = colorsys.rgb_to_hls(*(c / 255 for c in _rgb(colour)))
+    end = 0 if _light(background) > 0.18 else 1
+    for step in range(41):
+        changed = shade(hue, light + (end - light) * step / 40, strength)
+        if contrast(changed, background) >= target:
+            return changed
+    return changed
+
+
+def shade(hue, light, strength):
+    return "#" + "".join(f"{round(c * 255):02X}" for c in colorsys.hls_to_rgb(hue, light, strength))
+
+
+def night_colours(accent):
+    """A dark page that keeps the colour the person asked for: dark blue, dark green, dark red..."""
+    hue, _, strength = colorsys.rgb_to_hls(*(c / 255 for c in _rgb(accent)))
+    strength = min(strength, 0.58)
+    return {name: shade(hue, light, strength) for name, light in (("bg", 0.125), ("panel", 0.185), ("line", 0.28))}
 
 
 CSS = """
@@ -103,15 +116,16 @@ def render(raw):
     data = normalise(raw)
     profile, design = data["profile"], data["design"]
     style = design["style"]
-    background = BACKGROUNDS[style]
     dark = style == "night"
-    accent = readable(design["accent"], background)
+    night = night_colours(design["accent"])
+    background = night["bg"] if dark else BACKGROUNDS[style]
+    accent = readable(design["accent"], night["panel"] if dark else background)  # links are also inside the cards
     block = design["accent"]
     on_block = max(("#FFFFFF", "#111111"), key=lambda c: contrast(c, block))
     head_url, head, body_url, body = FONTS[style]
     variables = {
-        "bg": background, "ink": "#EDF0F4" if dark else "#1B1D21", "soft": "#A3ACB9" if dark else "#5B616B",
-        "line": "#2B323D" if dark else "#DEDFDA", "panel": "#1C222C", "accent": accent, "block": block,
+        "bg": background, "ink": "#EDF0F4" if dark else "#1B1D21", "soft": "#B4BCC9" if dark else "#5B616B",
+        "line": night["line"] if dark else "#DEDFDA", "panel": night["panel"], "accent": accent, "block": block,
         "on-block": on_block, "head": head, "body": body,
     }
     css_vars = ";".join(f"--{k}:{v}" for k, v in variables.items())

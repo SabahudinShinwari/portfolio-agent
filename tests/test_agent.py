@@ -11,10 +11,10 @@ import app as web
 from fake_ai import FakeAI
 from guard import FactCheck
 from portfolio import STYLES, empty_portfolio, normalise
-from render import BACKGROUNDS, contrast, readable, render
+from render import BACKGROUNDS, contrast, night_colours, readable, render
 from tools import ToolError, Toolbox
 
-REPOS = [{"name": "weather-bot", "description": "Daily weather", "language": "Python", "fork": False,
+REPOS = [{"name": "weather-bot", "description": "Daily weather", "language": "Python", "fork": False, "topics": ["telegram"],
           "html_url": "https://github.com/sam-dev/weather-bot", "homepage": ""},
          {"name": "copied", "fork": True, "html_url": "https://github.com/sam-dev/copied"}]
 
@@ -88,7 +88,7 @@ def test_add_change_and_remove_an_item():
 def test_github_projects_are_read_without_forks():
     box = toolbox("my github is github.com/sam-dev")
     found = box.run("import_github", {"username": "https://github.com/sam-dev/"})["projects"]
-    assert [p["title"] for p in found] == ["weather-bot"]
+    assert [p["name"] for p in found] == ["weather-bot"]
     assert box.portfolio["projects"] == []
     box.run("save_item", {"section": "projects", "title": "Weather Bot", "repo": found[0]["repo"], "tech": ["Python"]})
     assert box.portfolio["projects"][0]["repo"] == "https://github.com/sam-dev/weather-bot"
@@ -117,7 +117,15 @@ def test_page_is_safe_and_readable(style):
                    "projects": [{"title": "A", "link": 'https://a.com/"onclick="x'}],
                    "design": {"style": style, "accent": "#FFFF00"}})
     assert "<script" not in html and "javascript:" not in html and 'onclick="x' not in html
-    assert contrast(readable("#FFFF00", BACKGROUNDS[style]), BACKGROUNDS[style]) >= 4.5
+
+
+@pytest.mark.parametrize("colour", ["#FFFF00", "#000000", "#FFFFFF", "#0B1F5C", "#FF0000", "#00FF00", "#808080"])
+def test_text_is_easy_to_read_in_every_colour(colour):
+    night = night_colours(colour)
+    for background in (*BACKGROUNDS.values(), night["bg"], night["panel"]):
+        assert contrast(readable(colour, background), background) >= 4.5
+    for text in ("#EDF0F4", "#B4BCC9"):
+        assert contrast(text, night["panel"]) >= 4.5
 
 
 def test_strange_data_does_not_break_anything():
@@ -144,10 +152,43 @@ def test_full_conversation(ai):
     assert "never gave you" in second[4]["content"]
 
 
+def test_github_projects_are_remembered_in_the_next_message(ai, monkeypatch):
+    """This went wrong in the first real test: real links were blocked one message later."""
+    monkeypatch.setattr(web.chat.__globals__["Toolbox"].__init__, "__defaults__", (lambda _name: REPOS, None))
+    ai.answers = [[("import_github", {"username": "sam-dev"})], "I found **weather-bot**. Add it?",
+                  [("add_github_projects", {"names": ["Weather Bot", "unknown"]})], "Added."]
+    client = web.app.test_client()
+    messages = [{"role": "user", "content": "my github is sam-dev"}]
+    first = client.post("/api/chat", json={"messages": messages}).get_json()
+    assert first["reply"] == "I found weather-bot. Add it?"
+    messages += [{"role": "assistant", "content": first["reply"]}, {"role": "user", "content": "yes add it"}]
+    second = client.post("/api/chat", json={
+        "messages": messages, "portfolio": first["portfolio"], "github": first["github"]}).get_json()
+    project = second["portfolio"]["projects"][0]
+    assert (project["title"], project["tech"]) == ("Weather Bot", ["Python"])
+    assert project["repo"] == "https://github.com/sam-dev/weather-bot"
+    assert all(step["ok"] for step in second["steps"])
+
+
+def test_missing_github_links_are_filled_in():
+    old = normalise({"projects": [{"title": "Weather-Bot", "description": "My own text"}]})
+    box = Toolbox(old, FactCheck(""), repos=[{"name": "weather-bot", "description": "Daily weather",
+                                              "language": "Python", "repo": "https://github.com/sam-dev/weather-bot"}])
+    box.run("add_github_projects", {"names": ["weather-bot"]})
+    assert len(box.portfolio["projects"]) == 1
+    assert box.portfolio["projects"][0]["description"] == "My own text"
+    assert box.portfolio["projects"][0]["repo"].endswith("/weather-bot")
+
+
 def test_agent_stops_after_too_many_steps(ai):
     ai.answers = [[("review_portfolio", {})]] * 7 + ["I stop here."]
     assert talk("hello").get_json()["reply"] == "I stop here."
     assert len(ai.requests) == 8 and "tools" not in ai.requests[-1]
+
+
+def test_user_is_told_when_nothing_was_saved(ai):
+    ai.answers = [[("update_profile", {"email": "fake@mail.com"})], "I added your email."]
+    assert talk("add my email").get_json()["reply"].startswith("Nothing was saved")
 
 
 def test_broken_tool_arguments_do_not_crash(ai):

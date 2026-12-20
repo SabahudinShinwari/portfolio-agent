@@ -78,7 +78,7 @@ const SLOT = '<div class="photo" id="photo"></div>', STORE = 'portfolio-agent-1'
 const STARTS = ['I am a student and I want my first portfolio', 'Import my projects from GitHub', 'What information do you need from me?'];
 let state = fresh(), busy = false;
 
-function fresh() { return { messages: [], portfolio: null, html: '', photo: '', past: [], example: false }; }
+function fresh() { return { messages: [], portfolio: null, html: '', photo: '', past: [], example: false, github: [] }; }
 function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* storage is full or blocked */ } }
 function load() { try { state = { ...fresh(), ...JSON.parse(localStorage.getItem(STORE) || '{}') }; } catch { state = fresh(); } }
 
@@ -135,8 +135,8 @@ async function send(content, label) {
   busy = true; show();
   try {
     const history = state.messages.map(({ role, content }) => ({ role, content }));
-    const result = await call('/api/chat', json({ messages: history, portfolio: state.portfolio }));
-    state.messages.push({ role: 'assistant', content: result.reply, steps: result.steps });
+    const result = await call('/api/chat', json({ messages: history, portfolio: state.portfolio, github: state.github }));
+    state.messages.push({ role: 'assistant', content: result.reply, steps: result.steps }); state.github = result.github;
     if (result.steps.some(s => s.ok)) change(result);
   } catch (error) {
     state.messages.pop(); if (!label) $('text').value = content;

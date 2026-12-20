@@ -102,6 +102,20 @@ def normalise(raw):
     return result
 
 
+def clean_github(raw):
+    """The public GitHub projects that were read earlier in the chat."""
+    found = []
+    for repo in (raw if isinstance(raw, list) else [])[:20]:
+        if isinstance(repo, dict) and clean_text(repo.get("name")):
+            topics = repo.get("topics") if isinstance(repo.get("topics"), list) else []
+            found.append({
+                "name": clean_text(repo["name"]), "description": clean_text(repo.get("description"), 300),
+                "language": clean_text(repo.get("language"), 40), "topics": [clean_text(t, 40) for t in topics[:10]],
+                "repo": clean_url(repo.get("repo")), "link": clean_url(repo.get("link")),
+            })
+    return found
+
+
 def known_facts(portfolio):
     """All the text already saved in the portfolio. It passed the fact check before."""
     found = [v for v in portfolio["profile"].values()]

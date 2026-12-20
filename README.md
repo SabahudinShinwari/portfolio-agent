@@ -37,6 +37,7 @@ Portfolio data (portfolio.py)  -->  HTML page (render.py)
 | `set_skills` | Saves the skills list |
 | `set_design` | Changes the style and colour |
 | `import_github` | Reads public GitHub projects |
+| `add_github_projects` | Adds chosen GitHub projects with their real links |
 | `review_portfolio` | Lists what is still missing |
 
 ## Run it on your computer
