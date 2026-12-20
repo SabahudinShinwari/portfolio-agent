@@ -68,7 +68,6 @@ body[data-view=chat] .page,body[data-view=page] .chat{display:none}}
   </section>
   <section class="page" aria-label="Preview">
     <div class="blank" id="blank"><h2>Your website appears here</h2><p>Tell the agent your name, what you do and one project. It writes the page while you talk.</p><button class="btn" id="example">Show an example</button></div>
-    <iframe id="frame" class="hidden" title="Preview of your portfolio" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
   </section>
 </main>
 <input type="file" id="cv-file" accept="application/pdf" class="hidden"><input type="file" id="photo-file" accept="image/*" class="hidden">
@@ -76,7 +75,7 @@ body[data-view=chat] .page,body[data-view=page] .chat{display:none}}
 const $ = id => document.getElementById(id);
 const SLOT = '<div class="photo" id="photo"></div>', STORE = 'portfolio-agent-1';
 const STARTS = ['I am a student and I want my first portfolio', 'Import my projects from GitHub', 'What information do you need from me?'];
-let state = fresh(), busy = false;
+let state = fresh(), busy = false, shown = '';
 
 function fresh() { return { messages: [], portfolio: null, html: '', photo: '', past: [], example: false, github: [] }; }
 function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* storage is full or blocked */ } }
@@ -89,8 +88,17 @@ function page() {
 }
 function showPage() {
   const ready = Boolean(state.html);
-  $('blank').classList.toggle('hidden', ready); $('frame').classList.toggle('hidden', !ready);
-  if (ready) $('frame').srcdoc = page();
+  $('blank').classList.toggle('hidden', ready);
+  if (page() !== shown) {
+    // A new frame each time: Chrome sometimes leaves a frame white if it was hidden before.
+    shown = page(); $('frame')?.remove();
+    if (ready) {
+      const frame = document.createElement('iframe');
+      frame.id = 'frame'; frame.title = 'Preview of your portfolio'; frame.srcdoc = shown;
+      frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
+      $('blank').after(frame);
+    }
+  }
   $('download').disabled = !ready || busy; $('photo-btn').disabled = !ready || busy; $('undo').disabled = !state.past.length || busy;
   $('photo-btn').textContent = state.photo ? 'Remove photo' : 'Add photo';
 }
