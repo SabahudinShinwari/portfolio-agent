@@ -5,11 +5,14 @@ import re
 import urllib.error
 import urllib.request
 
-from guard import squeeze
+from guard import SMALL_WORDS, squeeze, words
 from portfolio import (ITEM_FIELDS, LINK_FIELDS, MAX_ITEMS, PROFILE_FIELDS, SECTIONS, STYLES, clean_github,
-                       clean_item, normalise)
+                       clean_item, known_facts, normalise)
 
 NAME_FIELDS = ("name", "location", "title", "organisation")
+# Words that add nothing when the rest of the description only repeats the title.
+EMPTY_WORDS = SMALL_WORDS | {"certificate", "certification", "certified", "completion", "completed", "course", "study",
+                             "programme", "program", "training", "award", "awarded", "received", "degree", "diploma"}
 
 
 class ToolError(Exception):
@@ -27,6 +30,13 @@ def fetch_github(username):
         return json.load(response)
 
 
+def says_nothing_new(description, title):
+    """True for text such as "Python course completion." below the title "Python Course"."""
+    known = words(title)
+    return all(w in EMPTY_WORDS or any(w == k or min(len(w), len(k)) >= 4 and (w.startswith(k) or k.startswith(w))
+                                       for k in known) for w in words(description))
+
+
 class Toolbox:
     def __init__(self, portfolio, facts, github=fetch_github, repos=None):
         self.portfolio = normalise(portfolio)
@@ -35,6 +45,7 @@ class Toolbox:
         self.repos = clean_github(repos)  # GitHub projects read now or earlier in this chat
         if self.repos:
             self.facts.add(json.dumps(self.repos))
+        self.blocked = []  # (problem, title) of facts that were not saved
         self.steps = []  # shown to the user, so they can see what the agent did
 
     def run(self, name, arguments):
@@ -51,8 +62,17 @@ class Toolbox:
         except TypeError as error:
             raise ToolError(f"Wrong arguments for {name}: {error}") from error
 
-    def _stop_if_invented(self, problems):
+    def left_out(self):
+        """What was blocked and is still not in the portfolio, so the person can be told."""
+        saved, left = squeeze(known_facts(self.portfolio)), []
+        for problem, title in self.blocked:
+            if squeeze(problem.split('"')[1]) not in saved:
+                left.append(f"{problem} ({title})" if title and title not in problem else problem)
+        return list(dict.fromkeys(left))
+
+    def _stop_if_invented(self, problems, title=""):
         if problems:
+            self.blocked += [(problem, title) for problem in problems]
             listed = ", ".join(dict.fromkeys(problems))
             step = {"ok": False, "text": f"Blocked by the fact check: {listed}"}
             if step not in self.steps:
@@ -105,7 +125,9 @@ class Toolbox:
             raise ToolError("Every item needs a title.")
         if not old and any(item["title"].lower() == new["title"].lower() for item in items):
             raise ToolError(f'"{new["title"]}" is already in {section}. Use its id to change it.')
-        self._stop_if_invented([p for f in fields for p in self._check_field(f, new[f])])
+        self._stop_if_invented([p for f in fields for p in self._check_field(f, new[f])], new["title"])
+        if section != "projects" and says_nothing_new(new["description"], new["title"]):
+            new["description"] = ""
         if old:
             items[items.index(old)] = new
         else:
@@ -220,10 +242,13 @@ TOOL_LIST = [
           "delete a field.", {f: TEXT for f in PROFILE_FIELDS}),
     _tool("save_item", "Add one project, job, degree, certificate or achievement, or change one by its id. Projects use title, "
           "description, tech, link (live page) and repo. The other sections use title, organisation, period and "
-          "description. Send period only if the person gave that date. Do not repeat the title in the description.", {"section": SECTION, "id": TEXT, "title": TEXT, "description": TEXT, "organisation": TEXT,
+          "description. organisation is the employer, school or the place that gave the certificate or award: send it "
+          "if the person gave it. Send period only if the person gave that date. Leave the description out if it would "
+          "only repeat the title.", {"section": SECTION, "id": TEXT, "title": TEXT, "description": TEXT, "organisation": TEXT,
                            "period": TEXT, "tech": TEXT_LIST, "link": TEXT, "repo": TEXT}, ["section"]),
     _tool("remove_item", "Delete one item by its id.", {"section": SECTION, "id": TEXT}, ["section", "id"]),
-    _tool("set_skills", "Replace the whole skills list. Include the old skills that should stay.",
+    _tool("set_skills", "Replace the whole skills list. Include the old skills that should stay. Keep the groups and "
+          "every skill of the CV.",
           {"groups": {"type": "array", "items": {"type": "object", "properties": {"group": TEXT, "items": TEXT_LIST},
                                                  "required": ["group", "items"]}}}, ["groups"]),
     _tool("set_design", "Change the look. paper = light and calm, night = dark with cards, bold = big coloured top. "

@@ -18,6 +18,16 @@ MONTH = r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
 SMALL_WORDS = {"the", "and", "of", "for", "in", "at", "a", "an", "to", "with", "on", "my", "by", "from", "or"}
 
 
+MONTH_NAME = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
+
+
+def separate(text):
+    """Some PDF files lose the space before a date: "TeacherSep 2020" and "Carnival 202425 - 28 Oct 2024"."""
+    text = re.sub(rf"([a-z)])(?={MONTH_NAME}\.?,? \d)", r"\1 ", text)
+    text = re.sub(rf"\b((?:19|20)\d\d)(?=\d{{1,2}}(?: ?[-–—] ?\d{{1,2}})? {MONTH_NAME})", r"\1 ", text)
+    return re.sub(rf"([a-z)])(?=\d{{1,2}}(?: ?[-–—] ?\d{{1,2}})? {MONTH_NAME} \d)", r"\1 ", text)
+
+
 def words(text):
     found = re.findall(r"[a-z0-9][a-z0-9+#.\-]*", text.lower())
     return [w.rstrip(".-") for w in found]
@@ -39,7 +49,7 @@ class FactCheck:
 
     def add(self, *sources):
         """Add more things we know to be true, for example the result of a GitHub search."""
-        self.text += "\n" + "\n".join(sources).lower()
+        self.text += "\n" + separate("\n".join(sources)).lower()
         self.squeezed = squeeze(self.text)
         self.words = set(words(self.text))
         self.words.update(part for word in set(self.words) for part in re.split(r"[.\-]", word) if len(part) > 2)

@@ -11,7 +11,9 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 from agent import AgentError, chat
+from cv import LINKS_TITLE, looks_like_cv, web_links, without_references
 from example import EXAMPLE
+from guard import separate
 from portfolio import normalise
 from render import render
 
@@ -51,36 +53,6 @@ def read_history(raw):
                 limit = MAX_CV + 200 if message["role"] == "user" else MAX_MESSAGE
                 history.append({"role": message["role"], "content": text.strip()[:limit]})
     return history
-
-
-HEADINGS = ("education", "experience", "skills", "projects", "certificat", "objective", "summary", "employment",
-            "volunteer", "languages", "curriculum vitae", "resume", "achievements", "awards")
-REFERENCES = re.compile(r"^[ \t]*(?:references?|referees?)[ \t]*:?[ \t]*$.*", re.I | re.M | re.S)
-
-
-def looks_like_cv(text):
-    """A CV has several of the usual headings, and nearly always an email address."""
-    lines = [line.strip().lower() for line in text.splitlines() if len(line.strip()) < 60]
-    headings = sum(any(line.startswith(h) or line.endswith(h) for line in lines) for h in HEADINGS)
-    return headings >= 3 and bool(re.search(r"[^@\s]+@[^@\s]+\.\w+", text))
-
-
-def without_references(text):
-    """Other people's names, emails and phone numbers do not need to go to the AI."""
-    found = REFERENCES.search(text)
-    return text[:found.start()].rstrip() if found and found.start() > len(text) * 0.5 else text
-
-
-def web_links(pages):
-    """Web addresses that are hidden behind words such as GitHub or Live Demo."""
-    links = []
-    for page in pages:
-        for note in page.get("/Annots") or []:
-            action = note.get_object().get("/A") or {}
-            link = str(action.get_object().get("/URI", "")) if hasattr(action, "get_object") else ""
-            if link.lower().startswith(("http://", "https://")) and link not in links:
-                links.append(link[:300])
-    return links[:30]
 
 
 @app.after_request
@@ -143,13 +115,13 @@ def cv_route():
         links = web_links(pages)
     except (PyPdfError, ValueError, KeyError, TypeError, AttributeError):
         return problem("This PDF could not be opened. Try another one, or paste the text in the chat.")
-    text = re.sub(r"[ \t]+", " ", text).strip()
+    text = separate(re.sub(r"[ \t]+", " ", text)).strip()
     if len(text) < 40:
         return problem("No text was found. The PDF may be a scanned picture. Paste the text in the chat.")
     is_cv = looks_like_cv(text)
     text = without_references(text)[:MAX_CV - 2500]
     if links:
-        text += "\n\nLinks in this file:\n" + "\n".join(links)[:2400]
+        text += f"\n\n{LINKS_TITLE}\n" + "\n".join(links)[:2400]
     return jsonify({"text": text, "is_cv": is_cv})
 
 

@@ -9,7 +9,8 @@ sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parent.parent)]
 
 import app as web
 from fake_ai import FakeAI
-from guard import FactCheck
+from cv import looks_like_cv, not_used_yet, without_references
+from guard import FactCheck, separate
 from portfolio import STYLES, empty_portfolio, normalise
 from render import BACKGROUNDS, contrast, night_colours, readable, render
 from tools import ToolError, Toolbox
@@ -255,10 +256,118 @@ def test_empty_fields_are_not_shown_as_updated():
 
 
 def test_cv_is_recognised_and_references_are_removed():
-    assert web.looks_like_cv(CV)
-    assert not web.looks_like_cv("CCS3133 Project\nInstructions\nBuild a dashboard with Streamlit.\nMarks: 30")
-    assert "jane" not in web.without_references(CV).lower() and "Python" in web.without_references(CV)
+    assert looks_like_cv(CV)
+    assert not looks_like_cv("CCS3133 Project\nInstructions\nBuild a dashboard with Streamlit.\nMarks: 30")
+    assert "jane" not in without_references(CV).lower() and "Python" in without_references(CV)
 
 
 def test_certificates_are_on_the_page():
     assert "Certificates</h2>" in render({"certificates": [{"title": "Machine Learning Using Python"}]})
+
+
+# Problems found in the second test with a real CV
+
+LONG_CV = """Sam Lee
+sam@site.com
+Education
+Bachelor of Computer Science 2024 - Present
+Penang University
+Technical Skills
+Programming: Python, SQL
+Tools: Git, VS Code, Docker, Eclipse,
+Code::Blocks
+Professional Skills: Leadership, Teamwork
+Research Experience
+Co-author13 - 15 Oct 2026
+Wrote, in a team of five, a paper about Python
+Volunteer Experience
+Facilitator, STEM Carnival 202425 - 28 Oct 2024
+Volunteer TeacherSep 2020 - Aug 2021
+Projects
+Other projects: Moodle LMS (UML, SRS); Food Orders (UML)
+Awards
+Finalist, Web Competition, Surabaya State University Oct 2026
+Certifications
+Full Stack Developer Course, SkillUp Jun 2026
+How to Become a Full Stack Developer in 2026 (Masterclass), SkillUp Jun 2026"""
+
+
+def test_dates_without_a_space_before_them_are_understood():
+    box = toolbox(LONG_CV)
+    for title, period in (("Volunteer Teacher", "Sep 2020 - Aug 2021"), ("Facilitator", "25 - 28 Oct 2024"),
+                          ("Co-author", "13 - 15 Oct 2026")):
+        box.run("save_item", {"section": "experience", "title": title, "period": period})
+    assert "Carnival 2024 25 - 28 Oct 2024" in separate(LONG_CV)
+    assert separate("March 2025, Developer 2026, 12 December 2024") == "March 2025, Developer 2026, 12 December 2024"
+
+
+def test_forgotten_parts_of_a_cv_are_found():
+    page = normalise({
+        "skills": [{"group": "Programming", "items": ["Python", "SQL"]}, {"group": "Tools", "items": ["Git"]}],
+        "experience": [{"title": "Volunteer Teacher"}, {"title": "Co-author", "description": "Wrote a paper"}],
+        "achievements": [{"title": "Finalist, Web Competition", "period": "Oct 2026"}],
+        "certificates": [{"title": "Full Stack Developer Course", "organisation": "SkillUp", "period": "Jun 2026"}]})
+    found = "\n".join(not_used_yet(separate(LONG_CV), page))
+    for part in ("Tools: VS Code, Docker, Eclipse, Code::Blocks", "Professional Skills: Leadership, Teamwork",
+                 "Moodle LMS (UML, SRS), Food Orders (UML)", "Masterclass", "team of five",
+                 'date of "Volunteer Teacher"', 'organisation of "Finalist, Web Competition"'):
+        assert part in found
+    assert "Full Stack Developer Course" not in found and "Programming" not in found
+
+
+def test_agent_is_asked_once_to_finish_a_cv(ai):
+    ai.answers = [[("save_item", {"section": "education", "title": "Bachelor of Computer Science"})], "All saved!",
+                  [("set_skills", {"groups": [{"group": "Professional Skills", "items": ["Leadership", "Teamwork"]}]})],
+                  "Your CV is on the page."]
+    result = talk(LONG_CV).get_json()
+    assert result["reply"] == "Your CV is on the page."
+    assert result["portfolio"]["skills"][0]["items"] == ["Leadership", "Teamwork"]
+    assert "Automatic check" in ai.requests[2]["messages"][-1]["content"] and len(ai.requests) == 4
+
+
+def test_user_is_told_what_was_left_out(ai):
+    ai.answers = [[("save_item", {"section": "experience", "title": "Teacher", "period": "Jan 2019"})],
+                  [("save_item", {"section": "experience", "title": "Teacher"})], "Saved."]
+    reply = talk("I was a teacher").get_json()["reply"]
+    assert 'the date "Jan 2019" (Teacher)' in reply and "Edit" in reply
+
+
+def test_nothing_is_reported_when_the_ai_corrects_itself():
+    box = toolbox("I was a teacher in 2020")
+    with pytest.raises(ToolError):
+        box.run("save_item", {"section": "experience", "title": "Teacher", "organisation": "Google"})
+    assert box.left_out() == ['"Google" (Teacher)']
+    box.facts.add("Google")
+    box.run("save_item", {"section": "experience", "title": "Teacher", "organisation": "Google"})
+    assert box.left_out() == []
+
+
+@pytest.mark.parametrize("title,text,kept", [
+    ("Machine Learning Using Python", "Machine Learning Using Python certification.", False),
+    ("Finalist, International Web Tech Competition", "Finalist in the international web technology competition.", False),
+    ("Dean's List Award", "Awarded for Year 1 Semester 1.", True)])
+def test_descriptions_that_only_repeat_the_title_are_removed(title, text, kept):
+    box = toolbox(f"{title}. {text}")
+    box.run("save_item", {"section": "certificates", "title": title, "description": text})
+    assert bool(box.portfolio["certificates"][0]["description"]) is kept
+
+
+# The menu, the pictures and editing by hand
+
+def test_menu_shows_only_sections_that_exist():
+    html = render({"profile": {"email": "sam@site.com"}, "projects": [{"title": "Bus"}], "education": [{"title": "BSc"}]})
+    for section in ("projects", "education", "contact"):
+        assert f'href="#{section}"' in html and f'id="{section}"' in html
+    assert 'href="#skills"' not in html
+    assert "<nav" not in render({"profile": {"name": "Sam"}})
+
+
+def test_certificates_have_a_safe_place_for_a_picture():
+    html = render({"certificates": [{"id": 'a"><b>', "title": "ML"}]})
+    assert 'id="pic-ab"' in html and "<b>" not in html
+
+
+def test_editing_by_hand_needs_no_ai_and_keeps_ids():
+    result = web.app.test_client().post("/api/render", json={"portfolio": {
+        "profile": {"name": "Sam"}, "projects": [{"id": "abc123", "title": "Bus"}, {"id": "new111", "title": ""}]}}).get_json()
+    assert [p["id"] for p in result["portfolio"]["projects"]] == ["abc123"] and "Bus" in result["html"]

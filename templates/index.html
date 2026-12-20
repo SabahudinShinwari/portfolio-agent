@@ -39,69 +39,100 @@ button,textarea{font:inherit;color:inherit}button{cursor:pointer}button:disabled
 .blank h2{font-size:clamp(30px,4.4vw,54px);line-height:1.05;letter-spacing:-.03em;font-weight:600;margin:0;max-width:14ch;text-wrap:balance}
 .blank p{margin:0;max-width:46ch;color:var(--soft);font-size:18px}
 iframe{flex:1;border:0;width:100%;background:#fff}
+.talk{flex:1;min-height:0;display:flex;flex-direction:column}
+body[data-left=edit] .talk,body[data-left=chat] .edit{display:none}
+.edit{flex:1;overflow-y:auto;padding:20px}.edit h2{font-size:19px;font-weight:600;margin:0}.edit>p{margin:4px 0 12px;color:var(--soft);font-size:15px}
+.edit details{margin:0;font-size:16px;color:var(--ink)}.part{border-top:1px solid var(--line)}.part>summary{padding:13px 2px;font-weight:600}.part>div{padding:2px 0 18px}
+.edit .one{border:1px solid var(--line);border-radius:8px;margin-bottom:8px}.one>summary{padding:10px 12px;overflow-wrap:anywhere}.one>div{padding:0 12px 12px}
+.field{display:block;margin-bottom:11px;font-size:14.5px;color:var(--soft)}
+.field input,.field textarea,.field select{display:block;width:100%;margin-top:3px;border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:#fff;color:var(--ink);font:inherit;font-size:16px;min-height:42px}
+.field textarea{resize:vertical;height:104px}.field input[type=color]{padding:4px;width:72px}
+.field .wrong{display:block;color:var(--bad);margin-top:3px}.field .wrong:empty{display:none}
+.acts{display:flex;flex-wrap:wrap;gap:8px}.acts .del{color:var(--bad);margin-left:auto}.thumb{display:block;max-width:150px;max-height:110px;border:1px solid var(--line);border-radius:6px;margin-bottom:10px}
 .tabs{display:none}
 .wait::after{content:"";animation:dots 1.2s steps(4) infinite}@keyframes dots{25%{content:"."}50%{content:".."}75%{content:"..."}}
 @media(prefers-reduced-motion:reduce){.wait::after{animation:none;content:"..."}}
 @media(max-width:860px){.bar{padding:10px 14px;flex-wrap:wrap;gap:6px}.bar h1{font-size:19px}.bar .btn{padding:6px 10px}.desk{grid-template-columns:1fr;padding:0 10px 10px}
 .tabs{display:flex;padding:0 10px 8px;gap:8px}.tabs button{flex:1}.tabs [aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
-body[data-view=chat] .page,body[data-view=page] .chat{display:none}}
+#edit-btn{display:none}body:not([data-view=page]) .page,body[data-view=page] .chat{display:none}}
 </style>
 </head>
-<body data-view="chat">
+<body data-view="chat" data-left="chat">
 <header class="bar">
   <h1>Portfolio Agent</h1>
   <button class="btn plain" id="restart">Start over</button>
   <button class="btn" id="undo" disabled>Undo</button>
+  <button class="btn" id="edit-btn" data-go="edit">Edit</button>
   <button class="btn" id="photo-btn" disabled>Add photo</button>
   <button class="btn main" id="download" disabled>Download website</button>
 </header>
-<div class="tabs"><button class="btn" data-go="chat" aria-pressed="true">Chat</button><button class="btn" data-go="page" aria-pressed="false">Preview</button></div>
+<div class="tabs"><button class="btn" data-go="chat" aria-pressed="true">Chat</button><button class="btn" data-go="edit" aria-pressed="false">Edit</button><button class="btn" data-go="page" aria-pressed="false">Preview</button></div>
 <main class="desk">
-  <section class="chat" aria-label="Chat">
+  <section class="chat" aria-label="Chat and edit">
+    <div class="edit" id="edit"></div>
+    <div class="talk">
     <div class="log" id="log" aria-live="polite"></div>
     <form class="write" id="form">
       <label class="hidden" for="text">Your message</label>
       <textarea id="text" maxlength="3000" placeholder="Tell me about yourself" aria-label="Your message"></textarea>
       <div class="row"><button type="button" class="btn" id="cv-btn">Upload CV</button><button class="btn main" id="send">Send</button></div>
-      <p class="note">Your messages and CV are sent to Google's AI, and Google may use them to improve its products. Remove private details such as ID numbers and home address first. Your photo stays in this browser.</p>
+      <p class="note">Your messages and CV are sent to Google's AI, and Google may use them to improve its products. Remove private details such as ID numbers and home address first. Your pictures stay in this browser.</p>
     </form>
+    </div>
   </section>
   <section class="page" aria-label="Preview">
-    <div class="blank" id="blank"><h2>Your website appears here</h2><p>Tell the agent your name, what you do and one project. It writes the page while you talk.</p><button class="btn" id="example">Show an example</button></div>
+    <div class="blank" id="blank"><h2>Your website appears here</h2><p>Tell the agent your name, what you do and one project. It writes the page while you talk. You can also press Edit and fill in everything yourself.</p><button class="btn" id="example">Show an example</button></div>
   </section>
 </main>
-<input type="file" id="cv-file" accept="application/pdf" class="hidden"><input type="file" id="photo-file" accept="image/*" class="hidden">
+<input type="file" id="cv-file" accept="application/pdf" class="hidden"><input type="file" id="photo-file" accept="image/*" class="hidden"><input type="file" id="pic-file" accept="image/*" class="hidden">
 <script>
 const $ = id => document.getElementById(id);
 const SLOT = '<div class="photo" id="photo"></div>', STORE = 'portfolio-agent-1';
 const STARTS = ['I am a student and I want my first portfolio', 'Import my projects from GitHub', 'What information do you need from me?'];
-let state = fresh(), busy = false, shown = '';
+let state = fresh(), busy = false, shown = '', place = 0;
 
-function fresh() { return { messages: [], portfolio: null, html: '', photo: '', past: [], example: false, github: [] }; }
-function save() { try { localStorage.setItem(STORE, JSON.stringify({ ...state, messages: state.messages.filter(m => !m.error) })); } catch { /* storage is full or blocked */ } }
+function fresh() { return { messages: [], portfolio: null, html: '', photo: '', pictures: {}, past: [], example: false, github: [] }; }
+function save() {
+  // Forget pictures of certificates that are gone, also from Undo.
+  const used = JSON.stringify([state.portfolio, state.past.map(p => p.portfolio)]);
+  for (const id in state.pictures) if (!used.includes(`"${id}"`)) delete state.pictures[id];
+  try { localStorage.setItem(STORE, JSON.stringify({ ...state, messages: state.messages.filter(m => !m.error) })); return true; } catch { return false; /* storage is full or blocked */ }
+}
 function load() { try { state = { ...fresh(), ...JSON.parse(localStorage.getItem(STORE) || '{}') }; state.messages = state.messages.filter(m => !m.error); } catch { state = fresh(); } }
 
+const esc = text => text.replace(/[&"<>]/g, c => `&#${c.charCodeAt(0)};`);
 function page() {
-  if (!state.html || !state.photo) return state.html;
-  const img = `<img src="${state.photo}" alt="${state.portfolio.profile.name.replace(/[&"<>]/g, '')}">`;
-  return state.html.replace(SLOT, () => SLOT.replace('></div>', `>${img}</div>`));
+  let html = state.html;
+  if (!html) return '';
+  if (state.photo) html = html.replace(SLOT, () => SLOT.replace('></div>', `><img src="${state.photo}" alt="${esc(state.portfolio.profile.name)}"></div>`));
+  for (const { id, title } of state.portfolio.certificates) {
+    const slot = `<div class="pic" id="pic-${id}">`;
+    if (state.pictures[id]) html = html.replace(slot, () => `${slot}<details><summary><img src="${state.pictures[id]}" alt="Certificate: ${esc(title)}. Open or close the big picture"></summary></details>`);
+  }
+  return html;
 }
-function showPage() {
+function showPage(target) {
   const ready = Boolean(state.html);
   $('blank').classList.toggle('hidden', ready);
   if (page() !== shown) {
     // A new frame each time: Chrome sometimes leaves a frame white if it was hidden before.
+    // Keep the place on the page. If the last frame is still loading, keep the place that it was going to.
+    if (!shown) place = 0; else if ($('frame')?.dataset.ready) place = $('frame').contentWindow.scrollY;
     shown = page(); $('frame')?.remove();
     if (ready) {
       const frame = document.createElement('iframe');
-      frame.id = 'frame'; frame.title = 'Preview of your portfolio'; frame.srcdoc = shown;
-      frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
+      frame.id = 'frame'; frame.title = 'Preview of your portfolio'; frame.srcdoc = shown.replaceAll('href="#', 'href="about:srcdoc#');
+      frame.style.background = (shown.match(/--bg:(#\w+)/) || [])[1];
+      // No scripts can run in the page. allow-same-origin only lets us scroll it.
+      frame.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
+      frame.onload = () => { target ? jump(target) : frame.contentWindow.scrollTo({ top: place, behavior: 'instant' }); frame.dataset.ready = 1; };
       $('blank').after(frame);
     }
   }
   $('download').disabled = !ready || busy; $('photo-btn').disabled = !ready || busy; $('undo').disabled = !state.past.length || busy;
   $('photo-btn').textContent = state.photo ? 'Remove photo' : 'Add photo';
 }
+function jump(id) { const doc = $('frame')?.contentDocument; if (!doc) return; const part = doc.getElementById(id); if (part) part.scrollIntoView({ behavior: 'instant' }); else if (id === 'top') $('frame').contentWindow.scrollTo({ top: 0, behavior: 'instant' }); }
 function bubble(message) {
   const box = document.createElement('div');
   box.className = `msg ${message.role}${message.error ? ' error' : ''}`;
@@ -134,7 +165,7 @@ function showChat() {
   if (busy) { const w = document.createElement('div'); w.className = 'msg wait'; w.textContent = 'Working on it'; log.append(w); }
   log.scrollTop = log.scrollHeight;
 }
-function show() { showChat(); showPage(); $('send').disabled = $('cv-btn').disabled = $('restart').disabled = busy; }
+function show() { showChat(); showPage(); showEdit(true); $('edit').inert = busy; $('send').disabled = $('cv-btn').disabled = $('restart').disabled = busy; }
 
 async function call(url, options) {
   let response;
@@ -147,6 +178,7 @@ const json = body => ({ method: 'POST', headers: { 'Content-Type': 'application/
 
 async function send(content, label) {
   content = content.trim(); if (!content || busy) return;
+  await editing;
   if (state.example) state = fresh();
   state.messages = state.messages.filter(m => !m.error); state.messages.push({ role: 'user', content, label });
   busy = true; show();
@@ -169,10 +201,11 @@ function change({ portfolio, html }) {
 
 $('form').onsubmit = e => { e.preventDefault(); const text = $('text').value; if (!text.trim() || busy) return; $('text').value = ''; send(text); };
 $('text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); } };
-$('undo').onclick = () => { const old = state.past.pop(); state.portfolio = old.portfolio; state.html = old.html; state.example = false; save(); show(); };
+$('undo').onclick = async () => { await editing; if (!state.past.length) return; const old = state.past.pop(); state.portfolio = old.portfolio; state.html = old.html; state.example = false; save(); show(); };
 $('restart').onclick = () => { if (!state.messages.length && !state.html || confirm('Delete this chat and portfolio from your browser?')) { state = fresh(); save(); show(); } };
-$('example').onclick = async () => { try { change(await call('/api/example')); state.example = true; state.messages.push({ role: 'assistant', content: 'This is an invented person. Write your first message, and I will start a new page for you.' }); } catch (e) { state.messages.push({ role: 'assistant', content: e.message, error: true }); } show(); };
-$('download').onclick = () => {
+$('example').onclick = async () => { try { change(await call('/api/example')); state.example = true; state.messages.push({ role: 'assistant', content: 'This is an invented person. Write your first message or press Edit, and I will start a new page for you.' }); } catch (e) { state.messages.push({ role: 'assistant', content: e.message, error: true }); } show(); };
+$('download').onclick = async () => {
+  await editing;
   const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([page()], { type: 'text/html' }));
   link.download = 'index.html'; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 };
@@ -198,8 +231,126 @@ $('photo-file').onchange = async e => {
   } catch { state.messages.push({ role: 'assistant', content: 'This picture could not be opened. Try a JPG or PNG.', error: true }); }
   show();
 };
-document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { document.body.dataset.view = b.dataset.go; document.querySelectorAll('[data-go]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+
+/* Edit by hand. No AI is used: the form changes the data, and the server turns it into the page. */
+const PROFILE = { name: 'Name', headline: 'What you do or study', about: 'About you', location: 'Place', email: 'Email', phone: 'Phone (everybody can see it)', linkedin: 'LinkedIn link', github: 'GitHub link', website: 'Website link' };
+const PROJECT = { title: 'Title', description: 'Description', tech: 'Built with (put a comma between)', link: 'Live link', repo: 'Code link' };
+const OTHER = { title: 'Title', organisation: 'Company, school or organisation', period: 'Date', description: 'Description' };
+const PARTS = { projects: ['Projects', 'project', PROJECT], skills: ['Skills', 'group', { group: 'Name of the group', items: 'Skills (put a comma between)' }], experience: ['Experience', 'job or volunteer work', OTHER], education: ['Education', 'school or degree', OTHER], certificates: ['Certificates', 'certificate', OTHER], achievements: ['Achievements', 'achievement', OTHER] };
+const STYLES = { paper: 'Light and calm', night: 'Dark with cards', bold: 'Big and strong' };
+let draft = null, editing = Promise.resolve(), picFor = '';
+const opened = new Set();
+
+function el(tag, props, ...children) { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; }
+function commit() {
+  const sent = structuredClone(draft);
+  editing = editing.then(async () => {
+    let text = '';
+    try {
+      const result = await call('/api/render', json({ portfolio: sent }));
+      change(result); showPage();
+      markWrong(sent, result.portfolio);
+    } catch (error) { text = error.message; }
+    tell(save() ? text : 'Your browser storage is full. Press Download now, so you do not lose your work.');
+  });
+}
+function tell(text) { const line = $('edit-note'); if (line) { line.textContent = text; line.classList.toggle('error', Boolean(text)); } }
+function markWrong(sent, saved) {
+  for (const box of $('edit').querySelectorAll('[data-check]')) {
+    const [section, id, field] = box.dataset.check.split('.');
+    const find = data => section === 'profile' ? data.profile : data[section].find(i => i.id === id);
+    const wrong = find(sent)?.[field]?.trim() && find(saved) && !find(saved)[field];
+    box.textContent = wrong ? (field === 'email' ? 'This email is not correct.' : 'This link is not correct. Copy it from your browser.') : '';
+  }
+}
+function fields(names, target, section, rename) {
+  return Object.entries(names).map(([key, label]) => {
+    const list = Array.isArray(target[key]), long = ['about', 'description', 'items'].includes(key);
+    const input = el(long ? 'textarea' : 'input', { value: list ? target[key].join(', ') : target[key] || '', maxLength: key === 'about' ? 900 : long || list ? 600 : ['link', 'repo', 'github', 'linkedin', 'website'].includes(key) ? 300 : 160 });
+    input.onchange = () => {
+      target[key] = list ? input.value.split(/,(?![^(]*\))|\n/).map(v => v.trim()).filter(Boolean) : input.value;
+      if (rename && (key === 'title' || key === 'group')) rename(input.value);
+      commit();
+    };
+    const label_ = el('label', { className: 'field' }, label, input);
+    if (['email', 'link', 'repo', 'github', 'linkedin', 'website'].includes(key)) { const w = el('span', { className: 'wrong' }); w.dataset.check = `${section}.${target.id || ''}.${key}`; label_.append(w); }
+    return label_;
+  });
+}
+function fold(key, title, className, build) {
+  const box = el('details', { className, open: opened.has(key) }, el('summary', {}, title)), inside = el('div');
+  box.append(inside); if (box.open) inside.append(...build());
+  box.ontoggle = () => {
+    if (box.open && !inside.childNodes.length) inside.append(...build());
+    if (box.open !== opened.has(key)) { opened[box.open ? 'add' : 'delete'](key); if (box.open && className === 'part') jump(key === 'profile' ? 'top' : key); }
+  };
+  return box;
+}
+function one(section, item, index) {
+  const [, word, names] = PARTS[section], list = draft[section], key = `${section}.${item.id || index}`;
+  const box = fold(key, item.title || item.group || `New ${word}`, 'one', () => {
+    const acts = el('div', { className: 'acts' }), button = (text, onclick, more = '') => el('button', { type: 'button', className: 'btn ' + more, textContent: text, onclick });
+    const all = fields(names, item, section, text => { box.firstChild.textContent = text || `New ${word}`; });
+    if (section === 'certificates') {
+      const picture = state.pictures[item.id];
+      if (picture) all.push(el('img', { className: 'thumb', src: picture, alt: 'Picture of this certificate' }));
+      acts.append(picture ? button('Remove picture', () => { delete state.pictures[item.id]; save(); showPage(); showEdit(); }) : button('Add picture', () => { picFor = item.id; $('pic-file').click(); }));
+    }
+    if (index) acts.append(button('Move up', () => { const at = list.indexOf(item); list.splice(at, 1); list.splice(at - 1, 0, item); commit(); if (!item.id) { opened.delete(key); opened.add(`${section}.${at - 1}`); } showEdit(); }));
+    acts.append(button('Delete', () => { list.splice(list.indexOf(item), 1); opened.delete(key); commit(); showEdit(); }, 'del'));
+    return [...all, acts];
+  });
+  return box;
+}
+function showEdit(restart) {
+  // restart: take the saved data again, for example after the AI or Undo changed it.
+  if (restart || !draft) draft = structuredClone(state.portfolio) || { profile: {}, skills: [], projects: [], experience: [], education: [], certificates: [], achievements: [], design: { style: 'paper', accent: '#2347C5' } };
+  const root = $('edit'), top = root.scrollTop;
+  root.replaceChildren(el('h2', {}, 'Edit your page'), el('p', {}, 'Changes are saved when you leave a box. Press Undo if you make a mistake.'), el('p', { id: 'edit-note' }),
+    fold('profile', 'About you', 'part', () => fields(PROFILE, draft.profile, 'profile')),
+    ...Object.entries(PARTS).map(([section, [title, word]]) => fold(section, `${title} (${draft[section].length})`, 'part', () => {
+      const add = el('button', { type: 'button', className: 'btn', textContent: `Add ${word}`, disabled: draft[section].length >= (section === 'skills' ? 14 : 15) });
+      add.onclick = () => {
+        const id = Math.random().toString(36).slice(2, 8);
+        draft[section].push(section === 'skills' ? { group: '', items: [] } : { id, title: '', description: '', ...(section === 'projects' ? { tech: [], link: '', repo: '' } : { organisation: '', period: '' }) });
+        opened.add(`${section}.${section === 'skills' ? draft.skills.length - 1 : id}`); showEdit();
+        const boxes = $('edit').querySelectorAll(`[data-part=${section}] .one`); boxes[boxes.length - 1].querySelector('input').focus();
+      };
+      return [...draft[section].map((item, i) => one(section, item, i)), add];
+    })),
+    fold('design', 'Style and colour', 'part', () => {
+      const style = el('select', {}, ...Object.entries(STYLES).map(([value, text]) => el('option', { value }, text)));
+      style.value = draft.design.style; style.onchange = () => { draft.design.style = style.value; commit(); };
+      const colour = el('input', { type: 'color', value: draft.design.accent }); colour.onchange = () => { draft.design.accent = colour.value; commit(); };
+      return [el('label', { className: 'field' }, 'Style', style), el('label', { className: 'field' }, 'Colour', colour)];
+    }));
+  Object.keys(PARTS).forEach((section, i) => { root.querySelectorAll('.part')[i + 1].dataset.part = section; });
+  root.scrollTop = top;
+}
+$('pic-file').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+  try {
+    const image = await createImageBitmap(file), size = Math.min(1, 1100 / Math.max(image.width, image.height)), canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.width * size); canvas.height = Math.round(image.height * size);
+    const pen = canvas.getContext('2d'); pen.fillStyle = '#fff'; pen.fillRect(0, 0, canvas.width, canvas.height); pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+    await editing; state.pictures[picFor] = canvas.toDataURL('image/jpeg', .78);
+    const saved = save(); showPage(`pic-${picFor}`); showEdit();
+    if (!state.portfolio?.certificates.some(c => c.id === picFor)) tell('Write the title of this certificate first, and then add the picture.');
+    else if (!saved) tell('Your browser storage is full. Press Download now, so you do not lose your work.');
+  } catch { tell('This picture could not be opened. Use a JPG or PNG. For a PDF certificate, take a screenshot of it first.'); }
+};
+function go(view) {
+  if (view === 'edit' && document.body.dataset.left === 'edit' && document.body.dataset.view === 'edit' && getComputedStyle($('edit-btn')).display !== 'none') view = 'chat';
+  if (view === 'edit' && state.example) { state = fresh(); show(); }
+  document.body.dataset.view = view; if (view !== 'page') document.body.dataset.left = view;
+  document.querySelectorAll('.tabs [data-go]').forEach(b => b.setAttribute('aria-pressed', b.dataset.go === view));
+  $('edit-btn').textContent = document.body.dataset.left === 'edit' ? 'Back to chat' : 'Edit';
+}
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
 load(); show();
+// Draw a saved page again, so old pages also get the newest design.
+const old = state.portfolio;
+if (old) call('/api/render', json({ portfolio: old })).then(r => { if (state.portfolio === old) { state.html = r.html; save(); showPage(); } }).catch(() => {});
 </script>
 </body>
 </html>

@@ -55,7 +55,7 @@ def clean_email(value):
 
 def clean_item(section, raw):
     raw = raw if isinstance(raw, dict) else {}
-    item = {"id": clean_text(raw.get("id"), 12) or uuid.uuid4().hex[:6]}
+    item = {"id": re.sub(r"[^A-Za-z0-9]", "", clean_text(raw.get("id"), 12)) or uuid.uuid4().hex[:6]}
     for field in ITEM_FIELDS[section]:
         value = raw.get(field)
         if field == "tech":
@@ -93,11 +93,11 @@ def normalise(raw):
         else:
             result["profile"][field] = clean_text(value, 900 if field == "about" else 160)
 
-    for group in (raw.get("skills") if isinstance(raw.get("skills"), list) else [])[:8]:
+    for group in (raw.get("skills") if isinstance(raw.get("skills"), list) else [])[:14]:
         if not isinstance(group, dict):
             continue
         items = group.get("items") if isinstance(group.get("items"), list) else []
-        items = [i for i in (clean_text(v, 40) for v in items) if i][:20]
+        items = [i for i in (clean_text(v, 40) for v in items) if i][:30]
         if items:
             result["skills"].append({"group": clean_text(group.get("group"), 40) or "Skills", "items": items})
 

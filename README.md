@@ -8,7 +8,9 @@ You tell the agent about yourself, upload your CV or give your GitHub name. It f
 
 - **The AI does not write the web page.** It calls tools that change structured data, and normal Python code turns the data into HTML. The design cannot break.
 - **A fact check runs before anything is saved.** New names, skills, dates, numbers and links are compared with what the person really said. If the AI invents a skill, the change is blocked, and the user can see it.
-- **The user sees every step**, for example "Added Bus Time in projects" or "Blocked by the fact check".
+- **A completeness check reads the CV again.** Python compares the CV with the page, and asks the AI once to add what it forgot.
+- **The user sees every step**, for example "Added Bus Time in projects" or "Blocked by the fact check". Facts that were left out are named in the answer.
+- **Everything can be changed by hand.** The Edit panel adds, changes, moves and deletes items, and adds certificate pictures. It works without the AI.
 
 ## How it works
 
@@ -21,7 +23,9 @@ Agent loop (agent.py)  <-->  Gemini API
         |
 Tools (tools.py)  -->  Fact check (guard.py)
         |
-Portfolio data (portfolio.py)  -->  HTML page (render.py)
+Portfolio data (portfolio.py)  <--  Edit panel
+        |
+HTML page with a menu (render.py)
 ```
 
 1. The server sends the chat, the current portfolio and the list of tools to the AI.
@@ -71,7 +75,7 @@ The tests use a pretend AI server, so they need no key.
 
 - Chat messages and CV text are sent to the Gemini API. On the free tier, Google may use them to improve its products.
 - The References part of a CV is removed before the text is sent, because it holds other people's contact details.
-- The photo is never sent to the AI. It stays in the browser.
+- The photo and the certificate pictures are never sent to the server or the AI. They stay in the browser.
 - The server has no database. The chat and the portfolio are saved only in the visitor's browser.
 
 ## Limits

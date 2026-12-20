@@ -54,13 +54,20 @@ def night_colours(accent):
 
 
 CSS = """
-*{box-sizing:border-box}html{scroll-behavior:smooth}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:64px}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.6 var(--body);-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
 h1,h2,h3{font-family:var(--head);line-height:1.15;margin:0;text-wrap:balance}p{margin:0;text-wrap:pretty}ul{margin:0;padding:0;list-style:none}
 a{color:var(--accent);text-underline-offset:3px}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 .wrap{width:min(1000px,100% - 48px);margin:0 auto}
+nav{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;gap:4px 28px;overflow-x:auto;scrollbar-width:none}nav .wrap::-webkit-scrollbar{display:none}
+nav a{flex:none;padding:14px 0;color:var(--ink);text-decoration:none;font-size:16px}nav a:hover{color:var(--accent);text-decoration:underline}nav a:focus-visible{outline-offset:-3px}
+.pic:empty{display:none}.pic summary{display:inline-block;margin-top:12px;cursor:zoom-in;list-style:none}.pic summary::-webkit-details-marker{display:none}
+.pic img{display:block;max-width:min(100%,260px);max-height:190px;border:1px solid var(--line);border-radius:6px}.pic summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.pic [open] summary{position:fixed;inset:0;z-index:3;margin:0;padding:20px;display:grid;place-items:center;background:rgba(0,0,0,.86);cursor:zoom-out}
+.pic [open] img{max-width:100%;max-height:calc(100vh - 40px);border:0}
 .photo:empty{display:none}.photo img{display:block;width:132px;height:132px;object-fit:cover}
-.links{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:22px}
+.links{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:22px}.contact .links{margin-top:0}
 header .about{margin-top:20px;max-width:64ch}.headline{margin-top:10px;font-size:21px;line-height:1.4;max-width:46ch}
 .item h3{font-size:20px}.meta{color:var(--soft);font-size:15.5px;margin-top:3px}.item p+p,.item .text{margin-top:8px;max-width:66ch}
 .paper .certificates .item+.item{margin-top:18px}.certificates h3{font-size:18px!important}
@@ -83,7 +90,7 @@ footer{padding:36px 0 52px;color:var(--soft);font-size:15px}
 .bold h2{font-size:clamp(30px,4.6vw,46px);font-weight:800;letter-spacing:-.03em;margin-bottom:24px}.bold h3{font-weight:800;font-size:22px;letter-spacing:-.01em}
 .bold section{padding:52px 0 10px}.bold .item{padding:20px 0;border-top:3px solid var(--ink)}
 @media(max-width:680px){body{font-size:16.5px}.paper header,.night header,.bold header{padding-top:52px}.paper section{grid-template-columns:1fr;gap:16px}.wrap{width:min(1000px,100% - 40px)}}
-@media print{.bold .top{background:none;color:var(--ink)}}
+@media print{nav{display:none}.bold .top{background:none;color:var(--ink)}}
 """
 
 
@@ -105,12 +112,14 @@ def _items(section, items):
         links = [_link(item[f], label) for f, label in (("link", "View live"), ("repo", "View code")) if item.get(f)]
         if links:
             parts.append(f'<p class="links">{"".join(links)}</p>')
+        if section == "certificates":
+            parts.append(f'<div class="pic" id="pic-{item["id"]}"></div>')  # the browser puts the picture here
         html.append(f'<div class="item">{"".join(parts)}</div>')
     return f'<div class="items">{"".join(html)}</div>'
 
 
 def _section(css_class, title, content):
-    return f'<section class="{css_class}"><h2>{title}</h2>{content}</section>'
+    return f'<section class="{css_class}" id="{css_class}"><h2>{title}</h2>{content}</section>'
 
 
 def render(raw):
@@ -148,17 +157,26 @@ def render(raw):
     if contact:
         top.append(f'<div class="links">{"".join(contact)}</div>')
 
-    sections = []
+    sections, menu = [], []
     if data["projects"]:
+        menu.append(("projects", "Projects"))
         sections.append(_section("projects", "Projects", _items("projects", data["projects"])))
     if data["skills"]:
         groups = "".join(f'<div><strong>{escape(g["group"])}:</strong> {escape(", ".join(g["items"]))}</div>'
                          for g in data["skills"])
+        menu.append(("skills", "Skills"))
         sections.append(_section("skills", "Skills", f'<div class="list">{groups}</div>'))
     for key, title in (("experience", "Experience"), ("education", "Education"),
                        ("certificates", "Certificates"), ("achievements", "Achievements")):
         if data[key]:
+            menu.append((key, title))
             sections.append(_section(key, title, _items(key, data[key])))
+
+    if contact and sections:
+        menu.append(("contact", "Contact"))
+        sections.append(_section("contact", "Contact", f'<div class="links">{"".join(contact)}</div>'))
+    links = "".join(f'<a href="#{key}">{title}</a>' for key, title in menu)
+    nav = f'<nav aria-label="Sections"><div class="wrap">{links}</div></nav>' if len(menu) > 1 else ""
 
     footer = escape(name) + (f", {escape(profile['location'])}" if profile["location"] else "")
     description = escape(profile["headline"] or f"Portfolio of {name}", quote=True)
@@ -177,6 +195,7 @@ def render(raw):
 <style>:root{{{css_vars}}}{CSS}</style>
 </head>
 <body class="{style}">
+{nav}
 <div class="top"><header class="wrap">{"".join(top)}</header></div>
 <main class="wrap">{"".join(sections)}</main>
 <footer class="wrap">{footer}</footer>
