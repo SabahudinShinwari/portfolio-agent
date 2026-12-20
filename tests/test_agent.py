@@ -215,3 +215,50 @@ def test_wrong_files_are_refused():
     for content in (b"hello", b"%PDF-1.4 broken"):
         response = client.post("/api/cv", data={"file": (io.BytesIO(content), "cv.pdf")})
         assert response.status_code == 400 and response.get_json()["error"]
+
+
+# Problems found with a real CV
+
+CV = """Sam Lee
+Email: sam@site.com
+Education
+Bachelor of Computer Science 2024 - Present
+Dean's List, Year 1 Semester 1
+Experience
+Secretary, Student Community Mar 2025 - Mar 2026
+Skills
+Python
+References
+Prof. Jane Doe, jane.doe@uni.edu, +60 11 222 3333"""
+
+
+def test_dates_from_different_places_are_not_a_period():
+    box = toolbox(CV)
+    box.run("save_item", {"section": "experience", "title": "Secretary", "period": "March 2025 to March 2026"})
+    box.run("save_item", {"section": "education", "title": "Bachelor of Computer Science", "period": "2024 – Present"})
+    with pytest.raises(ToolError, match="2024 - 2025"):
+        box.run("save_item", {"section": "achievements", "title": "Dean's List", "period": "2024 - 2025"})
+
+
+def test_title_is_not_repeated_in_the_description():
+    item = normalise({"education": [
+        {"title": "Diploma in English", "description": "Diploma in English."},
+        {"title": "High School", "description": "High School - top student"},
+        {"title": "Web", "description": "Webinar host"}]})["education"]
+    assert [i["description"] for i in item] == ["", "Top student", "Webinar host"]
+
+
+def test_empty_fields_are_not_shown_as_updated():
+    box = toolbox("I am Sam Lee")
+    box.run("update_profile", {"name": "Sam Lee", "website": ""})
+    assert box.steps == [{"ok": True, "text": "Updated name"}]
+
+
+def test_cv_is_recognised_and_references_are_removed():
+    assert web.looks_like_cv(CV)
+    assert not web.looks_like_cv("CCS3133 Project\nInstructions\nBuild a dashboard with Streamlit.\nMarks: 30")
+    assert "jane" not in web.without_references(CV).lower() and "Python" in web.without_references(CV)
+
+
+def test_certificates_are_on_the_page():
+    assert "Certificates</h2>" in render({"certificates": [{"title": "Machine Learning Using Python"}]})

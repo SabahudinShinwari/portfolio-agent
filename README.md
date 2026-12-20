@@ -7,7 +7,7 @@ You tell the agent about yourself, upload your CV or give your GitHub name. It f
 ## Why it is different from a normal chatbot
 
 - **The AI does not write the web page.** It calls tools that change structured data, and normal Python code turns the data into HTML. The design cannot break.
-- **A fact check runs before anything is saved.** New names, skills, numbers and links are compared with what the person really said. If the AI invents a skill, the change is blocked, and the user can see it.
+- **A fact check runs before anything is saved.** New names, skills, dates, numbers and links are compared with what the person really said. If the AI invents a skill, the change is blocked, and the user can see it.
 - **The user sees every step**, for example "Added Bus Time in projects" or "Blocked by the fact check".
 
 ## How it works
@@ -32,7 +32,7 @@ Portfolio data (portfolio.py)  -->  HTML page (render.py)
 | Tool | What it does |
 |---|---|
 | `update_profile` | Saves name, headline, about text and contact links |
-| `save_item` | Adds or changes a project, job, degree or achievement |
+| `save_item` | Adds or changes a project, job, degree, certificate or achievement |
 | `remove_item` | Deletes an item |
 | `set_skills` | Saves the skills list |
 | `set_design` | Changes the style and colour |
@@ -70,6 +70,7 @@ The tests use a pretend AI server, so they need no key.
 ## Privacy
 
 - Chat messages and CV text are sent to the Gemini API. On the free tier, Google may use them to improve its products.
+- The References part of a CV is removed before the text is sent, because it holds other people's contact details.
 - The photo is never sent to the AI. It stays in the browser.
 - The server has no database. The chat and the portfolio are saved only in the visitor's browser.
 

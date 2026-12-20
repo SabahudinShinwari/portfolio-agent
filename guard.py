@@ -14,6 +14,7 @@ SAME_AS = {
 # Strong words that make somebody sound better than they said they are.
 STRONG_WORDS = ("expert", "award", "awards", "awarded", "certified", "senior", "led", "leader", "managed",
                 "published", "winner", "won", "professional", "experienced")
+MONTH = r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
 SMALL_WORDS = {"the", "and", "of", "for", "in", "at", "a", "an", "to", "with", "on", "my", "by", "from", "or"}
 
 
@@ -70,6 +71,19 @@ class FactCheck:
 
     def check_link(self, link):
         return [] if not link or plain_link(link) in self.text else [f'the link or email "{link}"']
+
+    def check_period(self, text):
+        """Dates must stand close together in the source. Two years from different places are not a period."""
+        months = [m[:3] for m in re.findall(MONTH, text.lower())]
+        dates = re.findall(r"\d+", text) + months
+        if not dates:
+            return []
+        for start in re.finditer(r"\d+|" + MONTH, self.text):
+            part = self.text[start.start():start.start() + 60].split("\n\n")[0]
+            near = re.findall(r"\d+", part) + [m[:3] for m in re.findall(MONTH, part)]
+            if all(d in near for d in dates):
+                return []
+        return [f'the date "{text}"']
 
     def check_sentence(self, text):
         """Free text may be reworded, but new numbers, links and big claims are not allowed."""

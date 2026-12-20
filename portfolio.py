@@ -6,16 +6,17 @@ import re
 import uuid
 
 STYLES = ("paper", "night", "bold")
-SECTIONS = ("projects", "experience", "education", "achievements")
+SECTIONS = ("projects", "experience", "education", "certificates", "achievements")
 PROFILE_FIELDS = ("name", "headline", "about", "location", "email", "phone", "github", "linkedin", "website")
 ITEM_FIELDS = {
     "projects": ("title", "description", "tech", "link", "repo"),
     "experience": ("title", "organisation", "period", "description"),
     "education": ("title", "organisation", "period", "description"),
+    "certificates": ("title", "organisation", "period", "description"),
     "achievements": ("title", "organisation", "period", "description"),
 }
 LINK_FIELDS = ("github", "linkedin", "website", "link", "repo")
-MAX_ITEMS = 12
+MAX_ITEMS = 15
 
 
 def empty_portfolio():
@@ -25,6 +26,7 @@ def empty_portfolio():
         "projects": [],
         "experience": [],
         "education": [],
+        "certificates": [],
         "achievements": [],
         "design": {"style": "paper", "accent": "#2347C5"},
     }
@@ -62,7 +64,18 @@ def clean_item(section, raw):
             item[field] = clean_url(value)
         else:
             item[field] = clean_text(value, 600 if field == "description" else 160)
+    item["description"] = without_title(item["description"], item["title"])
     return item
+
+
+def without_title(description, title):
+    """Remove the title from the start of a description, so the page does not say the same thing twice."""
+    if title and description.lower().startswith(title.lower()):
+        rest = description[len(title):]
+        if not rest.strip(" .") or re.match(r"\s*[-–—:,.]\s", rest):
+            rest = rest.lstrip(" -–—:,.")
+            return rest[:1].upper() + rest[1:]
+    return description
 
 
 def normalise(raw):

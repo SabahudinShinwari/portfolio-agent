@@ -53,6 +53,36 @@ def read_history(raw):
     return history
 
 
+HEADINGS = ("education", "experience", "skills", "projects", "certificat", "objective", "summary", "employment",
+            "volunteer", "languages", "curriculum vitae", "resume", "achievements", "awards")
+REFERENCES = re.compile(r"^[ \t]*(?:references?|referees?)[ \t]*:?[ \t]*$.*", re.I | re.M | re.S)
+
+
+def looks_like_cv(text):
+    """A CV has several of the usual headings, and nearly always an email address."""
+    lines = [line.strip().lower() for line in text.splitlines() if len(line.strip()) < 60]
+    headings = sum(any(line.startswith(h) or line.endswith(h) for line in lines) for h in HEADINGS)
+    return headings >= 3 and bool(re.search(r"[^@\s]+@[^@\s]+\.\w+", text))
+
+
+def without_references(text):
+    """Other people's names, emails and phone numbers do not need to go to the AI."""
+    found = REFERENCES.search(text)
+    return text[:found.start()].rstrip() if found and found.start() > len(text) * 0.5 else text
+
+
+def web_links(pages):
+    """Web addresses that are hidden behind words such as GitHub or Live Demo."""
+    links = []
+    for page in pages:
+        for note in page.get("/Annots") or []:
+            action = note.get_object().get("/A") or {}
+            link = str(action.get_object().get("/URI", "")) if hasattr(action, "get_object") else ""
+            if link.lower().startswith(("http://", "https://")) and link not in links:
+                links.append(link[:300])
+    return links[:30]
+
+
 @app.after_request
 def safety_headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -108,14 +138,19 @@ def cv_route():
     if not content.startswith(b"%PDF"):
         return problem("This is not a PDF file.")
     try:
-        pages = PdfReader(io.BytesIO(content)).pages
-        text = "\n".join(page.extract_text() or "" for page in pages[:6])
-    except (PyPdfError, ValueError, KeyError, TypeError):
+        pages = PdfReader(io.BytesIO(content)).pages[:6]
+        text = "\n".join(page.extract_text() or "" for page in pages)
+        links = web_links(pages)
+    except (PyPdfError, ValueError, KeyError, TypeError, AttributeError):
         return problem("This PDF could not be opened. Try another one, or paste the text in the chat.")
     text = re.sub(r"[ \t]+", " ", text).strip()
     if len(text) < 40:
         return problem("No text was found. The PDF may be a scanned picture. Paste the text in the chat.")
-    return jsonify({"text": text[:MAX_CV]})
+    is_cv = looks_like_cv(text)
+    text = without_references(text)[:MAX_CV - 2500]
+    if links:
+        text += "\n\nLinks in this file:\n" + "\n".join(links)[:2400]
+    return jsonify({"text": text, "is_cv": is_cv})
 
 
 if __name__ == "__main__":

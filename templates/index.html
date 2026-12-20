@@ -28,7 +28,7 @@ button,textarea{font:inherit;color:inherit}button{cursor:pointer}button:disabled
 .steps{list-style:none;margin:8px 0 0;padding:0;font-size:14.5px;color:var(--soft);white-space:normal}
 .steps li{padding-left:22px;position:relative}.steps li::before{content:"✓";position:absolute;left:2px;color:var(--good);font-weight:600}
 .steps li.no::before{content:"✕";color:var(--bad)}
-.error{color:var(--bad)}
+.error{color:var(--bad)}details{margin-top:8px;font-size:14.5px;color:var(--soft);white-space:normal}summary{cursor:pointer}summary:hover{color:var(--ink)}
 .starts{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .starts button{border:1px solid var(--line);background:none;border-radius:8px;padding:9px 13px;text-align:left}.starts button:hover{border-color:var(--blue);color:var(--blue)}
 .write{border-top:1px solid var(--line);padding:14px}
@@ -78,8 +78,8 @@ const STARTS = ['I am a student and I want my first portfolio', 'Import my proje
 let state = fresh(), busy = false, shown = '';
 
 function fresh() { return { messages: [], portfolio: null, html: '', photo: '', past: [], example: false, github: [] }; }
-function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* storage is full or blocked */ } }
-function load() { try { state = { ...fresh(), ...JSON.parse(localStorage.getItem(STORE) || '{}') }; } catch { state = fresh(); } }
+function save() { try { localStorage.setItem(STORE, JSON.stringify({ ...state, messages: state.messages.filter(m => !m.error) })); } catch { /* storage is full or blocked */ } }
+function load() { try { state = { ...fresh(), ...JSON.parse(localStorage.getItem(STORE) || '{}') }; state.messages = state.messages.filter(m => !m.error); } catch { state = fresh(); } }
 
 function page() {
   if (!state.html || !state.photo) return state.html;
@@ -106,10 +106,19 @@ function bubble(message) {
   const box = document.createElement('div');
   box.className = `msg ${message.role}${message.error ? ' error' : ''}`;
   box.append(message.label || message.content);
-  if (message.steps?.length) {
-    const list = document.createElement('ul'); list.className = 'steps';
-    for (const step of message.steps) { const li = document.createElement('li'); li.textContent = step.text; if (!step.ok) li.className = 'no'; list.append(li); }
-    box.append(list);
+  const steps = message.steps || [], long = steps.length > 6;
+  const list = part => {
+    const ul = document.createElement('ul'); ul.className = 'steps';
+    for (const step of part) { const li = document.createElement('li'); li.textContent = step.text; if (!step.ok) li.className = 'no'; ul.append(li); }
+    return ul;
+  };
+  if (steps.length && !long) box.append(list(steps));
+  if (long) {
+    // A CV makes many changes: always show what was blocked, and fold the rest.
+    const blocked = steps.filter(s => !s.ok), done = steps.filter(s => s.ok);
+    if (blocked.length) box.append(list(blocked));
+    const fold = document.createElement('details'), title = document.createElement('summary');
+    title.textContent = `Show ${done.length} changes`; fold.append(title, list(done)); box.append(fold);
   }
   return box;
 }
@@ -171,7 +180,11 @@ $('cv-btn').onclick = () => $('cv-file').click();
 $('cv-file').onchange = async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   const body = new FormData(); body.append('file', file);
-  try { const { text } = await call('/api/cv', { method: 'POST', body }); send('Here is my CV. Please fill in my portfolio from it.\n\n' + text, `CV added: ${file.name}`); }
+  try {
+    const { text, is_cv } = await call('/api/cv', { method: 'POST', body });
+    if (is_cv) send('Here is my CV. Please fill in my portfolio from it.\n\n' + text, `CV added: ${file.name}`);
+    else if (confirm(`"${file.name}" does not look like a CV. Use it anyway?`)) send('This file may not be my CV. Save nothing yet. Tell me what it is and ask me what I really did.\n\n' + text, `File added: ${file.name}`);
+  }
   catch (error) { state.messages.push({ role: 'assistant', content: error.message, error: true }); show(); }
 };
 $('photo-btn').onclick = () => { if (state.photo) { state.photo = ''; save(); show(); } else $('photo-file').click(); };

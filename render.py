@@ -63,6 +63,7 @@ a{color:var(--accent);text-underline-offset:3px}a:focus-visible{outline:3px soli
 .links{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:22px}
 header .about{margin-top:20px;max-width:64ch}.headline{margin-top:10px;font-size:21px;line-height:1.4;max-width:46ch}
 .item h3{font-size:20px}.meta{color:var(--soft);font-size:15.5px;margin-top:3px}.item p+p,.item .text{margin-top:8px;max-width:66ch}
+.paper .certificates .item+.item{margin-top:18px}.certificates h3{font-size:18px!important}
 .tech{margin-top:10px;color:var(--soft);font-size:15px}.item .links{margin-top:10px}
 .skills div+div{margin-top:10px}.skills strong{font-weight:600}
 footer{padding:36px 0 52px;color:var(--soft);font-size:15px}
@@ -154,7 +155,8 @@ def render(raw):
         groups = "".join(f'<div><strong>{escape(g["group"])}:</strong> {escape(", ".join(g["items"]))}</div>'
                          for g in data["skills"])
         sections.append(_section("skills", "Skills", f'<div class="list">{groups}</div>'))
-    for key, title in (("experience", "Experience"), ("education", "Education"), ("achievements", "Achievements")):
+    for key, title in (("experience", "Experience"), ("education", "Education"),
+                       ("certificates", "Certificates"), ("achievements", "Achievements")):
         if data[key]:
             sections.append(_section(key, title, _items(key, data[key])))
 

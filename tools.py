@@ -66,6 +66,8 @@ class Toolbox:
             return self.facts.check_link(value)
         if field in NAME_FIELDS:
             return self.facts.check_name(value)
+        if field == "period":
+            return self.facts.check_period(value)
         return self.facts.check_sentence(value)
 
     def update_profile(self, **fields):
@@ -77,10 +79,14 @@ class Toolbox:
         if rejected:
             raise ToolError(f"These values are not valid: {rejected}.")
         self._stop_if_invented([p for f in fields for p in self._check_field(f, cleaned[f])])
-        for field in fields:
+        changed = [f for f in fields if self.portfolio["profile"][f] != cleaned[f]]
+        for field in changed:
             self.portfolio["profile"][field] = cleaned[field]
-        self.steps.append({"ok": True, "text": "Updated " + ", ".join(fields)})
-        return {"saved": {f: cleaned[f] for f in fields}}
+        saved, deleted = [f for f in changed if cleaned[f]], [f for f in changed if not cleaned[f]]
+        for verb, names in (("Updated", saved), ("Deleted", deleted)):
+            if names:
+                self.steps.append({"ok": True, "text": f"{verb} {', '.join(names)}"})
+        return {"saved": {f: cleaned[f] for f in saved}, "deleted": deleted}
 
     def save_item(self, section, id=None, **fields):
         if section not in SECTIONS:
@@ -212,9 +218,9 @@ SECTION = {"type": "string", "enum": list(SECTIONS)}
 TOOL_LIST = [
     _tool("update_profile", "Save facts about the person. Send only the fields that change. Send an empty text to "
           "delete a field.", {f: TEXT for f in PROFILE_FIELDS}),
-    _tool("save_item", "Add one project, job, degree or achievement, or change one by its id. Projects use title, "
+    _tool("save_item", "Add one project, job, degree, certificate or achievement, or change one by its id. Projects use title, "
           "description, tech, link (live page) and repo. The other sections use title, organisation, period and "
-          "description.", {"section": SECTION, "id": TEXT, "title": TEXT, "description": TEXT, "organisation": TEXT,
+          "description. Send period only if the person gave that date. Do not repeat the title in the description.", {"section": SECTION, "id": TEXT, "title": TEXT, "description": TEXT, "organisation": TEXT,
                            "period": TEXT, "tech": TEXT_LIST, "link": TEXT, "repo": TEXT}, ["section"]),
     _tool("remove_item", "Delete one item by its id.", {"section": SECTION, "id": TEXT}, ["section", "id"]),
     _tool("set_skills", "Replace the whole skills list. Include the old skills that should stay.",
