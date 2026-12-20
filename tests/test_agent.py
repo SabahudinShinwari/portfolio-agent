@@ -12,7 +12,7 @@ from fake_ai import FakeAI
 from cv import date_is_elsewhere, looks_like_cv, not_used_yet, without_references
 from guard import FactCheck, separate
 from portfolio import STYLES, empty_portfolio, normalise
-from render import BACKGROUNDS, contrast, night_colours, readable, render
+from render import BACKGROUNDS, contrast, night_colours, own_colours, readable, render
 from tools import ToolError, Toolbox
 
 REPOS = [{"name": "weather-bot", "description": "Daily weather", "language": "Python", "fork": False, "topics": ["telegram"],
@@ -413,3 +413,102 @@ def test_a_semester_is_not_a_date():
     box = toolbox("Dean's List, Year 1 Semester 1")
     box.run("save_item", {"section": "achievements", "title": "Dean's List", "period": "Year 1 Semester 1"})
     assert box.portfolio["achievements"][0]["period"] == ""
+
+
+# Version 8
+
+COLOURS = ["#1E40AF", "#3B82F6", "#FFFF00", "#000000", "#FFFFFF", "#B91C1C", "#22C55E", "#808080", "#757575", "#F97316",
+           "#FBCFE8", "#0B1F5C", "#FF00FF", "#00FFFF"]
+
+
+@pytest.mark.parametrize("background", COLOURS)
+def test_text_is_easy_to_read_on_every_page_background(background):
+    for accent in COLOURS:
+        c = own_colours(background, accent)
+        assert c["bg"] == c["block"] == background
+        for place in ("bg", "panel"):
+            for text in ("ink", "soft", "accent"):
+                assert contrast(c[text], c[place]) >= 4.5, (text, place, accent)
+        assert contrast(c["on-block"], c["block"]) >= 4.5 and c["panel"] != c["bg"]
+
+
+@pytest.mark.parametrize("style", STYLES)
+def test_background_colours_the_whole_page_in_every_style(style):
+    html = render({"design": {"style": style, "background": "#1e40af"}})
+    assert "--bg:#1E40AF" in html and "--block:#1E40AF" in html
+    assert "--bg:#1E40AF" not in render({"design": {"style": style, "accent": "#1E40AF"}})
+    assert normalise({"design": {"background": "red;}"}})["design"]["background"] == ""
+
+
+def test_steps_say_exactly_which_colours_changed():
+    box = toolbox("make it blue")
+    said = lambda **design: (box.run("set_design", design), box.steps[-1]["text"])[1]
+    assert said(style="bold", accent="#1e40af") == ("Changed the style to big and strong and the colour of the top part "
+                                                    "and links to #1E40AF")
+    assert box.only_parts == "the top part and links"
+    assert said(background="#1e40af") == "Changed the background of the whole page to #1E40AF"
+    assert box.only_parts == ""
+    assert said(background="#1E40AF") == "The design already looks like this"
+    assert "the normal one" in said(background="")
+    with pytest.raises(ToolError):
+        box.run("set_design", {"style": "night", "background": "blue"})
+    assert box.portfolio["design"]["style"] == "bold"
+
+
+def test_the_ai_learns_that_only_a_part_changed():
+    box = toolbox("make the whole portfolio blue")
+    assert "call set_design again with background" in box.run("set_design", {"accent": "#1E40AF"})["note"]
+    assert "note" not in box.run("set_design", {"background": "#1E40AF"})
+    assert "note" not in toolbox("dark blue").run("set_design", {"style": "night", "accent": "#1E40AF"})
+
+
+def test_a_wrong_claim_about_the_whole_page_is_corrected(ai):
+    claim = "I have set a deep blue colour for the entire portfolio."
+    ai.answers = [[("set_design", {"style": "bold", "accent": "#1E40AF"})], claim]
+    assert "To be exact: only the top part and links changed" in talk("make the whole portfolio blue").get_json()["reply"]
+    ai.answers = [[("set_design", {"background": "#1E40AF"})], claim]
+    result = talk("make the whole portfolio blue").get_json()
+    assert result["reply"] == claim and "--bg:#1E40AF" in result["html"]
+
+
+PROJECT_CV = LONG_CV.replace("Moodle LMS (UML, SRS); Food Orders (UML)",
+                             "Moodle LMS (SRS and system design); Food Orders (UML);\n100 Days of Python (exercises)")
+
+
+def test_other_projects_is_not_a_project():
+    box = toolbox(PROJECT_CV)
+    for title in ("Other Projects", "other projects:", "Projects", "Additional Projects"):
+        with pytest.raises(ToolError, match="heading"):
+            box.run("save_item", {"section": "projects", "title": title, "description": "Moodle LMS; Food Orders"})
+    for title in ("Moodle LMS", "Food Orders", "100 Days of Python"):
+        box.run("save_item", {"section": "projects", "title": title})
+    assert len(box.portfolio["projects"]) == 3 and all(s["ok"] for s in box.steps)
+
+
+def test_projects_hidden_in_a_description_are_found():
+    joined = normalise({"projects": [{"title": "Web work", "description": "Moodle LMS; Food Orders; 100 Days of Python"}]})
+    assert ("Other projects: Moodle LMS (SRS and system design), Food Orders (UML), 100 Days of Python (exercises) "
+            "(save each one as its own project)") in not_used_yet(separate(PROJECT_CV), joined)
+    apart = normalise({"projects": [{"title": t} for t in ("Moodle LMS", "Food Orders", "100 Days of Python")]})
+    assert "Moodle" not in "\n".join(not_used_yet(separate(PROJECT_CV), apart))
+
+
+def test_agent_splits_other_projects(ai):
+    """The AI first joins them, as it did with the real CV, and then reads the answer of the tool."""
+    ai.answers = [[("save_item", {"section": "projects", "title": "Other Projects", "description": "Moodle LMS; Food Orders"})],
+                  [("save_item", {"section": "projects", "title": t}) for t in ("Moodle LMS", "Food Orders")], "Done",
+                  [("save_item", {"section": "projects", "title": "100 Days of Python"})], "Done"]
+    result = talk(PROJECT_CV).get_json()
+    assert [p["title"] for p in result["portfolio"]["projects"]] == ["Moodle LMS", "Food Orders", "100 Days of Python"]
+    assert "100 Days of Python" in ai.requests[3]["messages"][-1]["content"]
+
+
+def test_missing_things_are_named():
+    box = toolbox("", normalise({"profile": {"name": "Sam", "headline": "Student", "about": "Hi", "email": "s@s.com"},
+                                 "projects": [{"title": "Bus", "description": "Shows buses"}],
+                                 "skills": [{"group": "A", "items": ["B"]}], "education": [{"title": "BSc"}]}))
+    box.run("review_portfolio", {})
+    assert box.steps[-1]["text"] == "Checked the portfolio. 1 thing missing: a link for Bus"
+    box.portfolio["projects"][0]["link"] = "https://bus.com"
+    box.run("review_portfolio", {})
+    assert box.steps[-1]["text"] == "Checked the portfolio. Nothing is missing"

@@ -53,6 +53,28 @@ def night_colours(accent):
     return {name: shade(hue, light, strength) for name, light in (("bg", 0.125), ("panel", 0.185), ("line", 0.28))}
 
 
+def mix(colour, other, part):
+    """Move a colour a part of the way (0 to 1) to another colour."""
+    return "#" + "".join(f"{round(a + (b - a) * part):02X}" for a, b in zip(_rgb(colour), _rgb(other)))
+
+
+def own_colours(background, accent):
+    """The person chose a colour for the whole page. Every text colour is made to fit it, so it stays easy to read."""
+    light = _light(background) > 0.18
+    ink = readable("#1B1D21" if light else "#FFFFFF", background, 7)
+    if contrast(ink, background) > 9:
+        panel = mix(background, ink, 0.07)
+    else:  # there is no room to come closer to the text colour, so the cards go the other way
+        panel = mix(background, "#FFFFFF" if light else "#000000", 0.18)
+    hardest = min(background, panel, key=lambda c: contrast(ink, c))
+    link = readable(accent, hardest)
+    if min(contrast(link, background), contrast(link, panel)) < 4.5:
+        link = ink  # a middle grey: the colour fits the page but not the cards
+    return {"bg": background, "ink": ink, "soft": readable(mix(ink, background, 0.22), hardest),
+            "line": mix(background, ink, 0.28), "panel": panel, "accent": link,
+            "block": background, "on-block": ink}
+
+
 CSS = """
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:64px}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.6 var(--body);-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
@@ -139,6 +161,12 @@ def render(raw):
         "line": night["line"] if dark else "#DEDFDA", "panel": night["panel"], "accent": accent, "block": block,
         "on-block": on_block, "head": head, "body": body,
     }
+    paper_vars = ""
+    if design["background"]:
+        variables.update(own_colours(design["background"], design["accent"]))
+        # Printers leave the background out, so the text must be dark on paper.
+        paper_vars = ("@media print{:root{--bg:#FFFFFF;--panel:#FFFFFF;--ink:#1B1D21;--soft:#5B616B;--line:#DEDFDA;"
+                      f"--accent:{readable(design['accent'], '#FFFFFF')}}}}}")
     css_vars = ";".join(f"--{k}:{v}" for k, v in variables.items())
     name = profile["name"] or "Your name"
 
@@ -193,7 +221,7 @@ def render(raw):
 <title>{escape(name)} | Portfolio</title>
 <meta name="description" content="{description}">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family={fonts}&display=swap">
-<style>:root{{{css_vars}}}{CSS}</style>
+<style>:root{{{css_vars}}}{CSS}{paper_vars}</style>
 </head>
 <body class="{style}">
 {nav}

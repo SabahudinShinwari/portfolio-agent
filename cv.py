@@ -11,6 +11,8 @@ REFERENCES = re.compile(r"^[ \t]*(?:references?|referees?)[ \t]*:?[ \t]*$.*", re
 LINKS_TITLE = "Links in this file:"
 LABEL = re.compile(r"^([A-Z][\w &/,-]{1,40}):(?!:)\s*")
 YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+PROJECT_LIST = re.compile(r"^(?:(?:other|more|additional|further|small|smaller|minor|selected|personal|academic|university) )?"
+                          r"projects$|^other project$", re.I)
 BULLET = re.compile(r"^[•▪●◦*–-]\s*")
 
 
@@ -39,6 +41,11 @@ def web_links(pages):
     return links[:30]
 
 
+def is_project_list(title):
+    """True for a heading such as "Other projects". It is not the name of a project."""
+    return bool(PROJECT_LIST.match(" ".join(words(title))))
+
+
 def _lines(text):
     """Give (section, line) for every useful line of a CV. Lines that continue a skills list are joined."""
     section, found = "", []
@@ -53,7 +60,8 @@ def _lines(text):
         elif section and not re.search(r"@|\+?\d[\d\s-]{7,}\d", line):
             before = found[-1] if found and found[-1][0] == section and not bullet else None
             goes_on = before and (line[0].islower() or "skill" in section and LABEL.match(before[1])
-                                  and not LABEL.match(line))
+                                  and not LABEL.match(line)
+                                  or _has_projects(before[1]) and before[1].endswith((";", ",")))
             if goes_on:
                 before[1] += " " + line
             else:
@@ -61,12 +69,18 @@ def _lines(text):
     return found
 
 
+def _has_projects(line):
+    label = LABEL.match(line)
+    return bool(label and "project" in label[1].lower())
+
+
 def not_used_yet(text, portfolio):
     """Compare a CV with the portfolio and list what is not in it. The AI decides what belongs there."""
     facts = known_facts(portfolio)
-    squeezed, known = squeeze(facts), set(words(facts))
+    known = set(words(facts))
     skills = squeeze(" ".join(i for g in portfolio["skills"] for i in g["items"]))
     titles = [item["title"] for section in SECTIONS for item in portfolio[section]]
+    projects = squeeze(" ".join(p["title"] for p in portfolio["projects"]))
     missing, used = [], set()
     for section, line in _lines(text):
         if section.startswith(("professional summary", "summary", "objective", "profile", "about")):
@@ -74,14 +88,16 @@ def not_used_yet(text, portfolio):
         label = LABEL.match(line)
         rest = line[label.end():] if label else line
         parts = [p.strip(" .") for p in re.split(r"[,;|](?![^(]*\))", rest) if p.strip(" .")]
-        is_list = "skill" in section or "language" in section or (label and "project" in label[1].lower())
+        is_list = "skill" in section or "language" in section or _has_projects(line)
         if label and "author" in label[1].lower():
             continue
         if is_list and len(parts) > 1:
-            place = squeezed if label and "project" in label[1].lower() else skills
+            # Every small project needs its own title. A name inside the description of another project is not enough.
+            place = projects if _has_projects(line) else skills
             left = [p for p in parts if squeeze(re.sub(r"\(.*?\)", "", p)) not in place]
             if left:
-                missing.append(f"{label[1] if label else section}: {', '.join(left)}")
+                missing.append(f"{label[1] if label else section}: {', '.join(left)}"
+                               + (" (save each one as its own project)" if _has_projects(line) else ""))
         elif any(h in section for h in ("certificat", "award", "achievement", "training", "courses")):
             # Here every line is one item, so it must match the title of one item.
             match = next((t for t in titles if t not in used and _same(t, line)), None)

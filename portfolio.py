@@ -28,7 +28,7 @@ def empty_portfolio():
         "education": [],
         "certificates": [],
         "achievements": [],
-        "design": {"style": "paper", "accent": "#2347C5"},
+        "design": {"style": "paper", "accent": "#2347C5", "background": ""},  # "" = the background of the style
     }
 
 
@@ -109,9 +109,10 @@ def normalise(raw):
     design = raw.get("design") if isinstance(raw.get("design"), dict) else {}
     if design.get("style") in STYLES:
         result["design"]["style"] = design["style"]
-    accent = clean_text(design.get("accent"), 7)
-    if re.match(r"^#[0-9a-fA-F]{6}$", accent):
-        result["design"]["accent"] = accent.upper()
+    for field in ("accent", "background"):
+        colour = clean_text(design.get(field), 7)
+        if re.match(r"^#[0-9a-fA-F]{6}$", colour):
+            result["design"][field] = colour.upper()
     return result
 
 

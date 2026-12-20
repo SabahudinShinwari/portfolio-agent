@@ -25,9 +25,13 @@ How to work:
 - If the person asks to see their GitHub projects, write the project names in your reply and ask which ones to add.
   Add only the projects they choose, with add_github_projects. If a project has no description, ask the person what it does.
 - When a CV is given, save every item in it: all projects, jobs, volunteer work, degrees, certificates and
-  achievements, also the small ones in a line such as "Other projects". Save every skills group with all its
+  achievements. A line such as "Other projects: A; B; C" holds several projects: save A, B and C as three separate
+  projects, and never use "Other projects" as a title. Save every skills group with all its
   skills, and put languages in the skills too. Use the links listed under "Links in this file".
 - Keep who gave an award or certificate, and say it if the work was done in a team ("in a team of four").
+- If the person wants the whole page, the whole portfolio or the background in a colour, use set_design with
+  background. accent colours only small parts. Say exactly what the tool says in what_changed, not more.
+- If review_portfolio finds missing things, name them.
 - If a file is not a CV, for example a course assignment, a question paper or an article, save nothing from it.
   Say what the file looks like and ask what the person really did.
 
@@ -67,6 +71,10 @@ def cv_summary(portfolio):
     listed = " and ".join(filter(None, [", ".join(found[:-1]), *found[-1:]]))
     return (f"I read your CV. Your page now has {listed}. Please check that everything is right.\n\n"
             "Press Edit to change something or to add certificate pictures. You can also ask me for another colour or style.")
+
+
+# The AI says that the whole page has a new colour.
+WHOLE_PAGE = re.compile(r"\b(?:whole|entire|full|complete)\b[^.!?]{0,30}\b(?:page|portfolio|website|site|background)\b", re.I)
 
 
 class AgentError(Exception):
@@ -153,6 +161,9 @@ def chat(history, portfolio, github=None, client=None, toolbox=None):
     if not reply.strip():
         reply = "Done. Look at the preview." if any(s["ok"] for s in toolbox.steps) else "Sorry, please say that again."
     reply = re.sub(r"\*\*|`|^#+ ", "", reply, flags=re.M)  # some models still write Markdown
+    if toolbox.only_parts and WHOLE_PAGE.search(reply):
+        reply += (f"\n\nTo be exact: only {toolbox.only_parts} changed, not the background of the whole page. To change "
+                  'that too, write "make the background of the whole page" and the colour, or use Style and colour in Edit.')
     if from_cv and any(toolbox.portfolio[s] for s in ("skills", *SECTIONS)) and any(s["ok"] for s in toolbox.steps):
         reply = cv_summary(toolbox.portfolio)
     left_out = toolbox.left_out()

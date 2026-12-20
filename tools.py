@@ -5,7 +5,7 @@ import re
 import urllib.error
 import urllib.request
 
-from cv import date_is_elsewhere
+from cv import date_is_elsewhere, is_project_list
 from guard import SMALL_WORDS, squeeze, words
 from portfolio import (ITEM_FIELDS, LINK_FIELDS, MAX_ITEMS, PROFILE_FIELDS, SECTIONS, STYLES, clean_github,
                        clean_item, known_facts, normalise)
@@ -14,6 +14,13 @@ NAME_FIELDS = ("name", "location", "title", "organisation")
 # Words that add nothing when the rest of the description only repeats the title.
 EMPTY_WORDS = SMALL_WORDS | {"certificate", "certification", "certified", "completion", "completed", "course", "study",
                              "programme", "program", "training", "award", "awarded", "received", "degree", "diploma"}
+
+
+STYLE_NAMES = {"paper": "light and calm", "night": "dark with cards", "bold": "big and strong"}
+# What the accent colour really colours in each style, so that nobody says "the whole page" when it is only a part.
+ACCENT_PARTS = {"paper": "the section titles and links", "night": "the dark background, headline and links",
+                "bold": "the top part and links"}
+ACCENT_PARTS_OWN = {"paper": "the section titles and links", "night": "the headline and links", "bold": "the links"}
 
 
 class ToolError(Exception):
@@ -49,6 +56,7 @@ class Toolbox:
         if self.repos:
             self.facts.add(json.dumps(self.repos))
         self.blocked = []  # (problem, title) of facts that were not saved
+        self.only_parts = ""  # the parts that got a new colour, if the background of the page did not change
         self.steps = []  # shown to the user, so they can see what the agent did
 
     def run(self, name, arguments):
@@ -126,6 +134,9 @@ class Toolbox:
         new = clean_item(section, {**(old or {}), **fields})
         if not new["title"]:
             raise ToolError("Every item needs a title.")
+        if section == "projects" and "title" in fields and is_project_list(new["title"]):
+            raise ToolError(f'"{new["title"]}" is a heading, not a project. Call save_item once for each project '
+                            "under it, with the name of that project as the title.")
         if not old and any(item["title"].lower() == new["title"].lower() for item in items):
             raise ToolError(f'"{new["title"]}" is already in {section}. Use its id to change it.')
         if "period" in fields and not self.facts.is_date(new["period"]):
@@ -162,17 +173,37 @@ class Toolbox:
         self.steps.append({"ok": True, "text": f'Set {sum(len(g["items"]) for g in cleaned)} skills'})
         return {"saved": cleaned}
 
-    def set_design(self, style=None, accent=None):
-        if style is not None:
-            if style not in STYLES:
-                raise ToolError(f"Unknown style. Use one of {list(STYLES)}.")
-            self.portfolio["design"]["style"] = style
-        if accent is not None:
-            if not re.match(r"^#[0-9a-fA-F]{6}$", str(accent)):
-                raise ToolError("The accent must be a colour code such as #1F3A8A.")
-            self.portfolio["design"]["accent"] = accent.upper()
-        self.steps.append({"ok": True, "text": "Changed the design"})
-        return {"design": self.portfolio["design"]}
+    def set_design(self, style=None, accent=None, background=None):
+        if style is not None and style not in STYLES:
+            raise ToolError(f"Unknown style. Use one of {list(STYLES)}.")
+        for name, colour in (("accent", accent), ("background", background)):
+            if colour is not None and not re.match(r"^#[0-9a-fA-F]{6}$", str(colour)) and (name, colour) != ("background", ""):
+                raise ToolError(f"The {name} must be a colour code such as #1F3A8A.")
+        design, old = self.portfolio["design"], dict(self.portfolio["design"])
+        design.update({k: v if k == "style" else v.upper() for k, v in
+                       (("style", style), ("accent", accent), ("background", background)) if v is not None})
+        own, changed = design["background"], []
+        if design["style"] != old["style"]:
+            changed.append(f"the style to {STYLE_NAMES[design['style']]}")
+        if own != old["background"]:
+            changed.append(f"the background of the whole page to {own or 'the normal one of this style'}")
+        if design["accent"] != old["accent"]:
+            parts = (ACCENT_PARTS_OWN if own else ACCENT_PARTS)[design["style"]]
+            changed.append(f"the colour of {parts} to {design['accent']}")
+            self.only_parts = parts
+        # The dark style makes its background from the accent, so there the whole page changes too.
+        whole = own != old["background"] or design["style"] == "night" and not own
+        if whole:
+            self.only_parts = ""
+        text = "Changed " + " and ".join(changed) if changed else "The design already looks like this"
+        self.steps.append({"ok": True, "text": text})
+        result = {"design": design, "what_changed": text}
+        if changed and not whole:
+            result["note"] = (f"The page still has its own background {own}. " if own else
+                              "The page still has the normal background of the style. ") + (
+                "If the person wants another colour for the whole page, call set_design again with background. "
+                "Do not say that the whole page has a new colour.")
+        return result
 
     def import_github(self, username):
         username = str(username).strip().rstrip("/").split("/")[-1].lstrip("@")
@@ -233,7 +264,8 @@ class Toolbox:
             missing.append("skills")
         if not (p["education"] or p["experience"]):
             missing.append("education or experience")
-        self.steps.append({"ok": True, "text": f"Checked the portfolio: {len(missing)} things missing"})
+        count = f"{len(missing)} thing{'' if len(missing) == 1 else 's'} missing: {'; '.join(missing)}"
+        self.steps.append({"ok": True, "text": f"Checked the portfolio. {count if missing else 'Nothing is missing'}"})
         return {"missing": missing, "ready": not missing}
 
 
@@ -261,9 +293,12 @@ TOOL_LIST = [
           "every skill of the CV.",
           {"groups": {"type": "array", "items": {"type": "object", "properties": {"group": TEXT, "items": TEXT_LIST},
                                                  "required": ["group", "items"]}}}, ["groups"]),
-    _tool("set_design", "Change the look. paper = light and calm, night = dark with cards, bold = big coloured top. "
-          "accent is a colour code such as #1F3A8A.",
-          {"style": {"type": "string", "enum": list(STYLES)}, "accent": TEXT}),
+    _tool("set_design", "Change the look. Send only what should change. paper = light and calm, night = dark with "
+          "cards, bold = big coloured top. accent = the colour of links and small parts only. background = the colour "
+          "of the WHOLE page: use it when the person wants the whole page, the whole portfolio, everything or the "
+          "background in a colour. Any colour is fine, the text colour changes by itself. An empty background gives "
+          "back the normal background of the style. Colours are codes such as #1F3A8A.",
+          {"style": {"type": "string", "enum": list(STYLES)}, "accent": TEXT, "background": TEXT}),
     _tool("import_github", "Read a person's public GitHub projects. It does not add them to the portfolio.",
           {"username": TEXT}, ["username"]),
     _tool("add_github_projects", "Add projects that import_github found, with their real links. Also fills in missing "

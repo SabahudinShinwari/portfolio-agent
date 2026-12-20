@@ -89,7 +89,7 @@ body[data-left=edit] .talk,body[data-left=chat] .edit{display:none}
 const $ = id => document.getElementById(id);
 const SLOT = '<div class="photo" id="photo"></div>', STORE = 'portfolio-agent-1';
 const STARTS = ['I am a student and I want my first portfolio', 'Import my projects from GitHub', 'What information do you need from me?'];
-const EMPTY = { profile: {}, skills: [], projects: [], experience: [], education: [], certificates: [], achievements: [], design: { style: 'paper', accent: '#2347C5' } };
+const EMPTY = { profile: {}, skills: [], projects: [], experience: [], education: [], certificates: [], achievements: [], design: { style: 'paper', accent: '#2347C5', background: '' } };
 let state = fresh(), busy = false, shown = '', place = 0;
 
 function fresh() { return { messages: [], portfolio: null, html: '', photo: '', pictures: {}, past: [], example: false, github: [] }; }
@@ -97,7 +97,12 @@ function save() {
   // Forget pictures of certificates that are gone, also from Undo.
   const used = JSON.stringify([state.portfolio, state.past.map(p => p.portfolio)]);
   for (const id in state.pictures) if (!used.includes(`"${id}"`)) delete state.pictures[id];
-  try { localStorage.setItem(STORE, JSON.stringify({ ...state, messages: state.messages.filter(m => !m.error) })); return true; } catch { return false; /* storage is full or blocked */ }
+  for (let past = state.past; ;) {
+    try { localStorage.setItem(STORE, JSON.stringify({ ...state, past, messages: state.messages.filter(m => !m.error) })); return true; } catch { /* storage is full or blocked */ }
+    // Old pictures in Undo need much room. Save without the oldest ones, so the page itself is always saved first.
+    const old = past.findIndex(p => p.picture?.data); if (old < 0) return false;
+    past = past.slice(old + 1);
+  }
 }
 function load() { try { state = { ...fresh(), ...JSON.parse(localStorage.getItem(STORE) || '{}') }; state.messages = state.messages.filter(m => !m.error); if (state.portfolio) state.portfolio = { ...EMPTY, ...state.portfolio }; } catch { state = fresh(); } }
 
@@ -199,10 +204,15 @@ function change({ portfolio, html }) {
   state.past = [...state.past, { portfolio: state.portfolio, html: state.html }].slice(-15);
   state.portfolio = portfolio; state.html = html;
 }
+function setPicture(id, data) {
+  // Undo keeps only the old picture of this one certificate, because pictures are big.
+  if (state.portfolio?.certificates.some(c => c.id === id)) state.past = [...state.past, { portfolio: state.portfolio, html: state.html, picture: { id, data: state.pictures[id] || '' } }].slice(-15);
+  if (data) state.pictures[id] = data; else delete state.pictures[id];
+}
 
 $('form').onsubmit = e => { e.preventDefault(); const text = $('text').value; if (!text.trim() || busy) return; $('text').value = ''; send(text); };
 $('text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); } };
-$('undo').onclick = async () => { await editing; if (!state.past.length) return; const old = state.past.pop(); state.portfolio = old.portfolio && { ...EMPTY, ...old.portfolio }; state.html = old.html; state.example = false; save(); show(); };
+$('undo').onclick = async () => { await editing; if (!state.past.length) return; const old = state.past.pop(); if (old.picture?.data) state.pictures[old.picture.id] = old.picture.data; else if (old.picture) delete state.pictures[old.picture.id]; state.portfolio = old.portfolio && { ...EMPTY, ...old.portfolio }; state.html = old.html; state.example = false; save(); show(); };
 $('restart').onclick = () => { if (!state.messages.length && !state.html || confirm('Delete this chat and portfolio from your browser?')) { state = fresh(); save(); show(); } };
 $('example').onclick = async () => { try { change(await call('/api/example')); state.example = true; state.messages.push({ role: 'assistant', content: 'This is an invented person. Write your first message or press Edit, and I will start a new page for you.' }); } catch (e) { state.messages.push({ role: 'assistant', content: e.message, error: true }); } show(); };
 $('download').onclick = async () => {
@@ -237,7 +247,10 @@ $('photo-file').onchange = async e => {
 const PROFILE = { name: 'Name', headline: 'What you do or study', about: 'About you', location: 'Place', email: 'Email', phone: 'Phone (everybody can see it)', linkedin: 'LinkedIn link', github: 'GitHub link', website: 'Website link' };
 const PROJECT = { title: 'Title', description: 'Description', tech: 'Built with (put a comma between)', link: 'Live link', repo: 'Code link' };
 const OTHER = { title: 'Title', organisation: 'Company, school or organisation', period: 'Date', description: 'Description' };
+const WHOLE = { projects: 'project', skills: 'group', experience: 'job', education: 'school or degree', certificates: 'certificate', achievements: 'achievement' };
 const PARTS = { projects: ['Projects', 'project', PROJECT], skills: ['Skills', 'group', { group: 'Name of the group', items: 'Skills (put a comma between)' }], experience: ['Experience', 'job or volunteer work', OTHER], education: ['Education', 'school or degree', OTHER], certificates: ['Certificates', 'certificate', OTHER], achievements: ['Achievements', 'achievement', OTHER] };
+// What the small colour changes in each style: with the normal background, and with an own background.
+const SMALL = { paper: ['section titles and links', 'section titles and links'], night: ['the dark background, headline and links', 'headline and links'], bold: ['the top part and links', 'links'] };
 const STYLES = { paper: 'Light and calm', night: 'Dark with cards', bold: 'Big and strong' };
 let draft = null, editing = Promise.resolve(), picFor = '';
 const opened = new Set();
@@ -287,18 +300,28 @@ function fold(key, title, className, build) {
   };
   return box;
 }
+const keyOf = (section, item, index) => `${section}.${item.id || index}`;
+function move(section, item, to) {
+  // Skill groups have no id, only a place, so remember which boxes are open before the places change.
+  const list = draft[section], open = list.filter((x, i) => opened.delete(keyOf(section, x, i)));
+  list.splice(list.indexOf(item), 1); list.splice(to, 0, item);
+  list.forEach((x, i) => { if (open.includes(x)) opened.add(keyOf(section, x, i)); });
+  commit(); showEdit();
+  const box = $('edit').querySelectorAll(`[data-part=${section}] .one`)[to]; box.scrollIntoView({ block: 'nearest' }); box.firstChild.focus({ preventScroll: true });
+}
 function one(section, item, index) {
-  const [, word, names] = PARTS[section], list = draft[section], key = `${section}.${item.id || index}`;
+  const [, word, names] = PARTS[section], list = draft[section], key = keyOf(section, item, index);
   const box = fold(key, item.title || item.group || `New ${word}`, 'one', () => {
     const acts = el('div', { className: 'acts' }), button = (text, onclick, more = '') => el('button', { type: 'button', className: 'btn ' + more, textContent: text, onclick });
     const all = fields(names, item, section, text => { box.firstChild.textContent = text || `New ${word}`; });
     if (section === 'certificates') {
       const picture = state.pictures[item.id];
       if (picture) all.push(el('img', { className: 'thumb', src: picture, alt: 'Picture of this certificate' }));
-      acts.append(picture ? button('Remove picture', () => { delete state.pictures[item.id]; save(); showPage(); showEdit(); }) : button('Add picture', () => { picFor = item.id; $('pic-file').click(); }));
+      acts.append(button(picture ? 'Change picture' : 'Add picture', () => { picFor = item.id; $('pic-file').click(); }));
+      if (picture) acts.append(button('Remove picture', async () => { await editing; setPicture(item.id, ''); save(); showPage(); showEdit(); }));
     }
-    if (index) acts.append(button('Move up', () => { const at = list.indexOf(item); list.splice(at, 1); list.splice(at - 1, 0, item); commit(); if (!item.id) { opened.delete(key); opened.add(`${section}.${at - 1}`); } showEdit(); }));
-    acts.append(button('Delete', () => { list.splice(list.indexOf(item), 1); opened.delete(key); commit(); showEdit(); }, 'del'));
+    if (index) acts.append(button('Move up', () => move(section, item, list.indexOf(item) - 1)), button('Move to top', () => move(section, item, 0)));
+    acts.append(button(`Delete whole ${WHOLE[section]}`, () => { list.splice(list.indexOf(item), 1); opened.delete(key); commit(); showEdit(); }, 'del'));
     return [...all, acts];
   });
   return box;
@@ -321,9 +344,14 @@ function showEdit(restart) {
     })),
     fold('design', 'Style and colour', 'part', () => {
       const style = el('select', {}, ...Object.entries(STYLES).map(([value, text]) => el('option', { value }, text)));
-      style.value = draft.design.style; style.onchange = () => { draft.design.style = style.value; commit(); };
-      const colour = el('input', { type: 'color', value: draft.design.accent }); colour.onchange = () => { draft.design.accent = colour.value; commit(); };
-      return [el('label', { className: 'field' }, 'Style', style), el('label', { className: 'field' }, 'Colour', colour)];
+      style.value = draft.design.style; style.onchange = () => { draft.design.style = style.value; commit(); editing.then(refresh); };
+      const colour = el('input', { type: 'color', value: draft.design.accent }); colour.onchange = () => { draft.design.accent = colour.value; commit(); editing.then(refresh); };
+      const pageColour = () => draft.design.background || (state.html.match(/--bg:(#\w{6})/) || [])[1] || '#FBFBF8';
+      const back = el('input', { type: 'color', value: pageColour() }); back.onchange = () => { draft.design.background = back.value; commit(); showEdit(); };
+      const says = el('span'), refresh = () => { back.value = pageColour(); says.textContent = `Colour of ${SMALL[draft.design.style][draft.design.background ? 1 : 0]}`; }; refresh();
+      const all = [el('label', { className: 'field' }, 'Style', style), el('label', { className: 'field' }, says, colour), el('label', { className: 'field' }, 'Background of the whole page', back)];
+      if (draft.design.background) all.push(el('button', { type: 'button', className: 'btn', textContent: 'Use the normal background', onclick: () => { draft.design.background = ''; commit(); editing.then(() => showEdit()); } }));
+      return all;
     }));
   Object.keys(PARTS).forEach((section, i) => { root.querySelectorAll('.part')[i + 1].dataset.part = section; });
   root.scrollTop = top;
@@ -334,7 +362,7 @@ $('pic-file').onchange = async e => {
     const image = await createImageBitmap(file), size = Math.min(1, 1100 / Math.max(image.width, image.height)), canvas = document.createElement('canvas');
     canvas.width = Math.round(image.width * size); canvas.height = Math.round(image.height * size);
     const pen = canvas.getContext('2d'); pen.fillStyle = '#fff'; pen.fillRect(0, 0, canvas.width, canvas.height); pen.drawImage(image, 0, 0, canvas.width, canvas.height);
-    await editing; state.pictures[picFor] = canvas.toDataURL('image/jpeg', .78);
+    await editing; setPicture(picFor, canvas.toDataURL('image/jpeg', .78));
     const saved = save(); showPage(`pic-${picFor}`); showEdit();
     if (!state.portfolio?.certificates.some(c => c.id === picFor)) tell('Write the title of this certificate first, and then add the picture.');
     else if (!saved) tell('Your browser storage is full. Press Download now, so you do not lose your work.');
