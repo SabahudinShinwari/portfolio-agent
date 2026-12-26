@@ -675,3 +675,70 @@ def test_the_phone_number_can_be_tapped():
     assert "tel:" not in odd and "<span>call me</span>" in odd
     sneaky = render({"profile": {"phone": "javascript:alert(1) 12345678"}})
     assert 'href="tel:112345678"' in sneaky and 'href="javascript' not in sneaky  # only digits go into the link
+
+
+# Version 9.4
+
+BUILT_CV = """Sam Lee
+sam@site.com
+Projects
+QRShield AI
+• Detects phishing links with a trained model
+Technologies: Python, scikit-learn, Flask, React
+Bus Time
+• Shows the next campus bus
+Other projects: Moodle LMS (SRS); 100 Days of Python (exercises and mini-projects)
+Technical Skills
+Programming: Python, JavaScript, SQL
+Experience
+Intern at DecodeLabs, built a Student Management System with Node.js
+"""
+
+
+def cv_box(said="", repos=None):
+    box = Toolbox(empty_portfolio(), FactCheck(BUILT_CV, said), cv=BUILT_CV, said=FactCheck(said) if said else None,
+                  repos=repos)
+    return box
+
+
+def test_a_skill_must_be_in_the_part_of_the_cv_about_the_project():
+    box = cv_box()
+    result = box.run("save_item", {"section": "projects", "title": "100 Days of Python", "tech": ["Python", "JavaScript"]})
+    assert result["saved"]["tech"] == ["Python"] and result["not_added_to_built_with"] == ["JavaScript"]
+    assert box.steps[-1] == {"ok": True, "text": "Added 100 Days of Python in projects. Left out of Built with: JavaScript"}
+    good = box.run("save_item", {"section": "projects", "title": "QRShield AI", "tech": ["Python", "Flask", "React"]})
+    assert good["saved"]["tech"] == ["Python", "Flask", "React"] and "note" not in good
+    # Bus Time comes after QRShield AI, so the QRShield skills are not in its part
+    bus = box.run("save_item", {"section": "projects", "title": "Bus Time", "tech": ["Flask"]})
+    assert bus["saved"]["tech"] == []
+
+
+def test_skills_from_the_chat_github_or_an_unknown_name_stay():
+    told = cv_box("100 Days of Python also uses JavaScript")
+    assert told.run("save_item", {"section": "projects", "title": "100 Days of Python",
+                                  "tech": ["JavaScript"]})["saved"]["tech"] == ["JavaScript"]
+    repo = [{"name": "100-Days-of-Python", "language": "JavaScript"}]
+    hub = cv_box(repos=repo)
+    assert hub.run("save_item", {"section": "projects", "title": "100 Days of Python",
+                                 "tech": ["JavaScript"]})["saved"]["tech"] == ["JavaScript"]
+    renamed = cv_box()  # the AI used another name, so the part cannot be found: the old check is used
+    assert renamed.run("save_item", {"section": "projects", "title": "Phishing Detector",
+                                     "tech": ["JavaScript"]})["saved"]["tech"] == ["JavaScript"]
+    # a project found twice (in Experience too) may use the skills of both parts
+    twice = cv_box()
+    assert twice.run("save_item", {"section": "projects", "title": "Student Management System",
+                                   "tech": ["Node.js"]})["saved"]["tech"] == ["Node.js"]
+
+
+def test_the_person_is_told_which_skills_were_left_out(ai):
+    ai.answers = [[("save_item", {"section": "projects", "title": "100 Days of Python",
+                                  "tech": ["Python", "JavaScript"]})], "Done", "Done", "Done"]
+    reply = talk(BUILT_CV).get_json()["reply"]
+    assert ('Not added to "Built with": JavaScript (100 Days of Python), because the CV does not connect them.'
+            in reply)
+
+
+def test_edit_by_hand_is_never_checked():
+    page = {"projects": [{"title": "100 Days of Python", "tech": ["JavaScript"]}]}
+    assert web.app.test_client().post("/api/render", json={"portfolio": page}).get_json()["portfolio"][
+        "projects"][0]["tech"] == ["JavaScript"]

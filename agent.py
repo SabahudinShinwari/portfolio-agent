@@ -207,4 +207,8 @@ def chat(history, portfolio, github=None, client=None, toolbox=None):
     elif left_out:
         reply += ("\n\nNot on your page, because I could not find it in what you gave me: " + "; ".join(left_out[:6])
                   + ". If it is true, write it here or add it with Edit.")
+    if toolbox.not_built_with:
+        listed = "; ".join(f"{skill} ({project})" for skill, project in dict.fromkeys(toolbox.not_built_with))
+        reply += (f'\n\nNot added to "Built with": {listed}, because the CV does not connect them. '
+                  "If it is true, write it here or add it with Edit.")
     return {"reply": reply.strip(), "portfolio": toolbox.portfolio, "steps": toolbox.steps, "github": toolbox.repos}

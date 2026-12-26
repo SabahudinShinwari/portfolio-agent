@@ -28,6 +28,7 @@ The first screen shows 3 steps:
 
 - **The AI does not write the web page.** It calls tools that change structured data, and normal Python code turns the data into HTML. The design cannot break.
 - **A fact check runs before anything is saved.** New names, skills, dates, numbers and links are compared with what the person really said. If the AI invents a skill, the change is blocked, and the user can see it.
+- **"Built with" is checked for each project.** A skill is saved for a project only if it stands in the part of the CV about that project, or the person wrote it in the chat, or GitHub shows it. Skills that were left out are named in the answer.
 - **Dates are checked for each item.** A date from a CV is saved only if it stands beside that item, so the AI cannot move a date from one certificate to another.
 - **A completeness check reads the CV again.** Python compares the CV with the page, also checks that the name was saved, and asks the AI once to add what it forgot.
 - **Python cleans what the AI writes.** Details such as awards go into the description, not the organisation line, and a description that only repeats the title or the organisation is removed.
@@ -131,6 +132,7 @@ The tests use a pretend AI server, so they need no key.
 
 | Version | What changed |
 |---|---|
+| 9.4 | A "Built with" skill must stand in the part of the CV about that project, and the answer names skills that were left out |
 | 9.3 | The phone number is a link: on a phone, a tap on it starts a call |
 | 9.2 | Projects are cards in every style, details in an education title go into the description, colours such as dark green get the right name, descriptions such as "English Language studies" are removed |
 | 9.1 | A page from a CV starts in the cards style, "Dark with cards" is now called "Cards", the style changes only when the person asks, a phone number in the CV is shown |

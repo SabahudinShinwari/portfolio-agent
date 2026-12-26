@@ -6,8 +6,8 @@ import re
 import urllib.error
 import urllib.request
 
-from cv import date_is_elsewhere, is_project_list
-from guard import SMALL_WORDS, squeeze, words
+from cv import date_is_elsewhere, is_project_list, project_part
+from guard import SMALL_WORDS, FactCheck, squeeze, words
 from portfolio import (ITEM_FIELDS, LINK_FIELDS, MAX_ITEMS, PROFILE_FIELDS, SECTIONS, STYLES, clean_github,
                        clean_item, known_facts, normalise)
 
@@ -121,6 +121,7 @@ class Toolbox:
         if self.repos:
             self.facts.add(json.dumps(self.repos))
         self.blocked = []  # (problem, title) of facts that were not saved
+        self.not_built_with = []  # (skill, project) left out of "Built with", because the CV does not connect them
         self.asked = ""  # the last message of the person; set_design changes the style only if it asks for one
         self.only_parts = ""  # the parts that got a new colour, if the background of the page did not change
         self.steps = []  # shown to the user, so they can see what the agent did
@@ -213,6 +214,10 @@ class Toolbox:
                 and not (self.said and not self.said.check_period(new["period"]))):
             problems.append(f'the date "{new["period"]}"')
         self._stop_if_invented(problems, new["title"])
+        left = self._tech_not_in_project(new) if section == "projects" and "tech" in fields else []
+        if left:
+            new["tech"] = [t for t in new["tech"] if t not in left]
+            self.not_built_with += [(t, new["title"]) for t in left]
         if section != "projects":
             # The AI sometimes puts details in the organisation line. They belong in the description.
             new["organisation"], details = extra_details(new["organisation"])
@@ -229,8 +234,27 @@ class Toolbox:
             items[items.index(old)] = new
         else:
             items.append(new)
-        self.steps.append({"ok": True, "text": f'{"Changed" if old else "Added"} {new["title"]} in {section}'})
-        return {"saved": new}
+        text = f'{"Changed" if old else "Added"} {new["title"]} in {section}'
+        self.steps.append({"ok": True, "text": text + (f'. Left out of Built with: {", ".join(left)}' if left else "")})
+        result = {"saved": new}
+        if left:
+            result["not_added_to_built_with"] = left
+            result["note"] = ("These skills are in the CV, but not in the part about this project, so they were left "
+                              "out. Do not add them again unless the person says that this project uses them.")
+        return result
+
+    def _tech_not_in_project(self, item):
+        """A skill in "Built with" must stand in the part of the CV about this project, not just anywhere in it.
+        Allowed too: what the person wrote in the chat, and the language of a GitHub project with this name."""
+        others = [p["title"] for p in self.portfolio["projects"]]
+        part = project_part(self.cv, item["title"], others) if self.cv else None
+        if part is None:
+            return []  # the project is not in a CV, or its name was changed: the normal fact check is enough
+        here = FactCheck(part)
+        github = {r["language"].lower() for r in self.repos if r["language"]
+                  and (squeeze(r["name"]) == squeeze(item["title"]) or squeeze(r["name"]) in squeeze(part))}
+        return [t for t in item["tech"] if here.check_name(t) and t.lower() not in github
+                and not (self.said and not self.said.check_name(t))]
 
     def remove_item(self, section, id):
         if section not in SECTIONS:

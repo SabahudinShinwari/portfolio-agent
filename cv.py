@@ -125,6 +125,27 @@ def not_used_yet(text, portfolio):
     return missing[:45]
 
 
+def project_part(text, title, others=()):
+    """The lines of a CV about one project: from its name to the next heading or the next known project.
+    None if the name is not in the CV. Where the name is found more than once, all those parts count."""
+    lines = [line.strip() for line in text.split(LINKS_TITLE)[0].splitlines() if line.strip()]
+    others = [o for o in others if squeeze(o) != squeeze(title)]
+    parts = []
+    for start, line in enumerate(lines):
+        if not _same(title, line):
+            continue
+        part = [line]
+        for nxt in lines[start + 1:]:
+            low = BULLET.sub("", nxt).lower()
+            heading = (not BULLET.match(nxt) and len(nxt) < 45 and not re.search(r"[\d,|:]", nxt)
+                       and any(low.startswith(h) or low.endswith(h) for h in HEADINGS + MORE_HEADINGS))
+            if heading or any(_same(o, nxt) for o in others):
+                break
+            part.append(nxt)
+        parts.append("\n".join(part))
+    return "\n".join(parts) if parts else None
+
+
 def date_is_elsewhere(text, title, period):
     """True if the CV shows this item with no date or another date, so the AI took the date from a different item."""
     lines = [line.strip() for line in text.split(LINKS_TITLE)[0].splitlines() if line.strip()]
