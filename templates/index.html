@@ -29,8 +29,13 @@ button,textarea{font:inherit;color:inherit}button{cursor:pointer}button:disabled
 .steps li{padding-left:22px;position:relative}.steps li::before{content:"✓";position:absolute;left:2px;color:var(--good);font-weight:600}
 .steps li.no::before{content:"✕";color:var(--bad)}
 .error{color:var(--bad)}details{margin-top:8px;font-size:14.5px;color:var(--soft);white-space:normal}summary{cursor:pointer}summary:hover{color:var(--ink)}
-.starts{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
-.starts button{border:1px solid var(--line);background:none;border-radius:8px;padding:9px 13px;text-align:left}.starts button:hover{border-color:var(--blue);color:var(--blue)}
+.guide{display:flex;flex-direction:column;gap:16px}.guide h2{font-size:21px;font-weight:600;margin:0;letter-spacing:-.01em}
+.guide ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:14px;counter-reset:step}
+.guide li{display:grid;grid-template-columns:30px 1fr;gap:1px 12px;counter-increment:step}.guide li>*{grid-column:2}
+.guide li::before{content:counter(step);grid-column:1;grid-row:1/span 3;width:30px;height:30px;border-radius:50%;background:var(--said);color:var(--blue);font-weight:600;display:grid;place-items:center}
+.guide strong{font-weight:600;font-size:17px}.guide p{margin:0;color:var(--soft);font-size:15px}
+.guide .btn.main{justify-self:start;margin-top:10px;padding:11px 22px;font-size:17px}
+.guide .other{align-self:flex-start;background:none;border:0;padding:4px 0;color:var(--blue);text-decoration:underline;text-underline-offset:3px;font-size:15.5px}.guide .other:hover{color:var(--blue-dark)}
 .write{border-top:1px solid var(--line);padding:14px}
 .write textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:11px 12px;resize:none;height:78px;display:block;background:#fff}
 .row{display:flex;gap:8px;margin-top:10px}.row .main{margin-left:auto}
@@ -81,16 +86,15 @@ body[data-left=edit] .talk,body[data-left=chat] .edit{display:none}
     </div>
   </section>
   <section class="page" aria-label="Preview">
-    <div class="blank" id="blank"><h2>Your website appears here</h2><p>Tell the agent your name, what you do and one project. It writes the page while you talk. You can also press Edit and fill in everything yourself.</p><button class="btn" id="example">Show an example</button></div>
+    <div class="blank" id="blank"><h2>Your website appears here</h2><p>Upload your CV, and your page appears here in about a minute. No CV? Tell the agent about yourself, or press Edit and fill in everything yourself.</p><button class="btn" id="example">Show an example</button></div>
   </section>
 </main>
 <input type="file" id="cv-file" accept="application/pdf" class="hidden"><input type="file" id="photo-file" accept="image/*" class="hidden"><input type="file" id="pic-file" accept="image/*" class="hidden">
 <script>
 const $ = id => document.getElementById(id);
 const SLOT = '<div class="photo" id="photo"></div>', STORE = 'portfolio-agent-1';
-const STARTS = ['I am a student and I want my first portfolio', 'Import my projects from GitHub', 'What information do you need from me?'];
 const EMPTY = { profile: {}, skills: [], projects: [], experience: [], education: [], certificates: [], achievements: [], design: { style: 'paper', accent: '#2347C5', background: '' } };
-let state = fresh(), busy = false, shown = '', place = 0;
+let state = fresh(), busy = false, talking = false, shown = '', place = 0;
 
 function fresh() { return { messages: [], portfolio: null, html: '', photo: '', pictures: {}, past: [], example: false, github: [] }; }
 function save() {
@@ -100,7 +104,7 @@ function save() {
   for (let past = state.past; ;) {
     try { localStorage.setItem(STORE, JSON.stringify({ ...state, past, messages: state.messages.filter(m => !m.error) })); return true; } catch { /* storage is full or blocked */ }
     // Old pictures in Undo need much room. Save without the oldest ones, so the page itself is always saved first.
-    const old = past.findIndex(p => p.picture?.data); if (old < 0) return false;
+    const old = past.findIndex(p => p.picture?.data || p.photo); if (old < 0) return false;
     past = past.slice(old + 1);
   }
 }
@@ -161,15 +165,22 @@ function bubble(message) {
 }
 function showChat() {
   const log = $('log'); log.replaceChildren();
-  log.append(bubble({ role: 'assistant', content: 'Hi! I build your portfolio while we talk. What is your name, and what do you do or study?' }));
-  if (!state.messages.length) {
-    const starts = document.createElement('div'); starts.className = 'starts';
-    for (const text of STARTS) { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.onclick = () => send(text); starts.append(b); }
-    log.append(starts);
-  }
+  // The first visit: 3 clear steps. The CV comes first, but it is not needed.
+  const first = state.messages.length ? (state.messages[0].label || '') : '', guided = !state.messages.length && !talking;
+  if (guided) log.append(guide());
+  else if (!/^(CV|File) added/.test(first)) log.append(bubble({ role: 'assistant', content: 'Hi! Tell me your name and what you do or study. If your projects are on GitHub, give me your GitHub name, and I will read them.' }));
   state.messages.forEach(m => log.append(bubble(m)));
   if (busy) { const w = document.createElement('div'); w.className = 'msg wait'; w.textContent = 'Working on it'; log.append(w); }
-  log.scrollTop = log.scrollHeight;
+  log.scrollTop = guided ? 0 : log.scrollHeight;
+}
+function guide() {
+  const step = (title, text, ...more) => el('li', {}, el('strong', {}, title), el('p', {}, text), ...more);
+  const upload = el('button', { type: 'button', className: 'btn main', textContent: 'Upload your CV', disabled: busy, onclick: () => $('cv-file').click() });
+  const other = el('button', { type: 'button', className: 'other', textContent: 'No CV? Tell me about yourself', onclick: () => { talking = true; showChat(); $('text').focus(); } });
+  return el('div', { className: 'guide' }, el('h2', {}, 'Make your portfolio in 3 steps'), el('ol', {},
+    step('Upload your CV', 'A PDF with text. I fill in your page from it in about a minute.', upload),
+    step('Check your page', 'Press Edit to change anything, or ask me.'),
+    step('Download your website', 'You get one file that opens in every browser.')), other);
 }
 function show() { showChat(); showPage(); showEdit(true); $('edit').inert = busy; $('send').disabled = $('cv-btn').disabled = $('restart').disabled = busy; }
 
@@ -212,8 +223,8 @@ function setPicture(id, data) {
 
 $('form').onsubmit = e => { e.preventDefault(); const text = $('text').value; if (!text.trim() || busy) return; $('text').value = ''; send(text); };
 $('text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); } };
-$('undo').onclick = async () => { await editing; if (!state.past.length) return; const old = state.past.pop(); if (old.picture?.data) state.pictures[old.picture.id] = old.picture.data; else if (old.picture) delete state.pictures[old.picture.id]; state.portfolio = old.portfolio && { ...EMPTY, ...old.portfolio }; state.html = old.html; state.example = false; save(); show(); };
-$('restart').onclick = () => { if (!state.messages.length && !state.html || confirm('Delete this chat and portfolio from your browser?')) { state = fresh(); save(); show(); } };
+$('undo').onclick = async () => { await editing; if (!state.past.length) return; const old = state.past.pop(); if ('photo' in old) state.photo = old.photo; if (old.picture?.data) state.pictures[old.picture.id] = old.picture.data; else if (old.picture) delete state.pictures[old.picture.id]; state.portfolio = old.portfolio && { ...EMPTY, ...old.portfolio }; state.html = old.html; state.example = false; save(); show(); };
+$('restart').onclick = () => { if (!state.messages.length && !state.html || confirm('Delete this chat and portfolio from your browser?')) { state = fresh(); talking = false; save(); show(); } };
 $('example').onclick = async () => { try { change(await call('/api/example')); state.example = true; state.messages.push({ role: 'assistant', content: 'This is an invented person. Write your first message or press Edit, and I will start a new page for you.' }); } catch (e) { state.messages.push({ role: 'assistant', content: e.message, error: true }); } show(); };
 $('download').onclick = async () => {
   await editing;
@@ -231,14 +242,19 @@ $('cv-file').onchange = async e => {
   }
   catch (error) { state.messages.push({ role: 'assistant', content: error.message, error: true }); show(); }
 };
-$('photo-btn').onclick = () => { if (state.photo) { state.photo = ''; save(); show(); } else $('photo-file').click(); };
+function setPhoto(data) {
+  // Undo keeps the old photo, so a removed or changed photo can come back.
+  state.past = [...state.past, { portfolio: state.portfolio, html: state.html, photo: state.photo }].slice(-15);
+  state.photo = data;
+}
+$('photo-btn').onclick = async () => { await editing; if (state.photo) { setPhoto(''); save(); show(); } else $('photo-file').click(); };
 $('photo-file').onchange = async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   try {
     const image = await createImageBitmap(file), side = Math.min(image.width, image.height), canvas = document.createElement('canvas');
     canvas.width = canvas.height = 360;
     canvas.getContext('2d').drawImage(image, (image.width - side) / 2, (image.height - side) / 4, side, side, 0, 0, 360, 360);
-    state.photo = canvas.toDataURL('image/jpeg', .86); save();
+    await editing; setPhoto(canvas.toDataURL('image/jpeg', .86)); save();
   } catch { state.messages.push({ role: 'assistant', content: 'This picture could not be opened. Try a JPG or PNG.', error: true }); }
   show();
 };

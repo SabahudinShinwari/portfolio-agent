@@ -13,7 +13,7 @@ from cv import date_is_elsewhere, looks_like_cv, not_used_yet, without_reference
 from guard import FactCheck, separate
 from portfolio import STYLES, empty_portfolio, normalise
 from render import BACKGROUNDS, contrast, night_colours, own_colours, readable, render
-from tools import ToolError, Toolbox
+from tools import ToolError, Toolbox, colour_name
 
 REPOS = [{"name": "weather-bot", "description": "Daily weather", "language": "Python", "fork": False, "topics": ["telegram"],
           "html_url": "https://github.com/sam-dev/weather-bot", "homepage": ""},
@@ -444,9 +444,9 @@ def test_steps_say_exactly_which_colours_changed():
     box = toolbox("make it blue")
     said = lambda **design: (box.run("set_design", design), box.steps[-1]["text"])[1]
     assert said(style="bold", accent="#1e40af") == ("Changed the style to big and strong and the colour of the top part "
-                                                    "and links to #1E40AF")
+                                                    "and links to dark blue (#1E40AF)")
     assert box.only_parts == "the top part and links"
-    assert said(background="#1e40af") == "Changed the background of the whole page to #1E40AF"
+    assert said(background="#1e40af") == "Changed the background of the whole page to dark blue (#1E40AF)"
     assert box.only_parts == ""
     assert said(background="#1E40AF") == "The design already looks like this"
     assert "the normal one" in said(background="")
@@ -512,3 +512,79 @@ def test_missing_things_are_named():
     box.portfolio["projects"][0]["link"] = "https://bus.com"
     box.run("review_portfolio", {})
     assert box.steps[-1]["text"] == "Checked the portfolio. Nothing is missing"
+
+
+# Version 9
+
+def test_a_missing_name_is_found_and_the_person_is_told(ai):
+    cv = "Sam Lee\n" + LONG_CV.split("\n", 1)[1]
+    assert not_used_yet(separate(cv), empty_portfolio())[0].startswith("the name of the person")
+    assert "name of the person" not in "\n".join(not_used_yet(separate(cv), normalise({"profile": {"name": "Sam Lee"}})))
+    ai.answers = [[("save_item", {"section": "education", "title": "Bachelor of Computer Science"})], "Done",
+                  [("update_profile", {"name": "Sam Lee"})], "Done"]
+    result = talk(cv).get_json()
+    assert result["portfolio"]["profile"]["name"] == "Sam Lee" and "could not find your name" not in result["reply"]
+    assert "the name of the person" in ai.requests[2]["messages"][-1]["content"]
+    ai.answers = [[("save_item", {"section": "education", "title": "Bachelor of Computer Science"})], "Done", "Done"]
+    reply = talk(cv).get_json()["reply"]
+    assert "I could not find your name" in reply and "Step 2" in reply and "Step 3" in reply
+
+
+@pytest.mark.parametrize("organisation,place,details", [
+    ("Albukhary International University (AIU) – Dean's List, Year 1 Semester 1 and Semester 3",
+     "Albukhary International University (AIU)", "Dean's List, Year 1 Semester 1 and Semester 3"),
+    ("Al-Fatha High School - Top student of the school, 1596/1600 marks in Grade 12",
+     "Al-Fatha High School", "Top student of the school, 1596/1600 marks in Grade 12"),
+    ("Small Studio - Penang", "Small Studio - Penang", ""),
+    ("Afghan Students Community, Albukhary International University", "Afghan Students Community, Albukhary International University", "")])
+def test_details_leave_the_organisation_line(organisation, place, details):
+    box = toolbox(organisation + "\nDegree, Major in Data Science")
+    item = box.run("save_item", {"section": "education", "title": "Degree", "organisation": organisation,
+                                 "description": "Major in Data Science"})["saved"]
+    assert item["organisation"] == place
+    assert item["description"] == ("Major in Data Science. " + details if details else "Major in Data Science")
+
+
+@pytest.mark.parametrize("section,title,organisation,description,result", [
+    ("certificates", "Machine Learning Using Python", "Simplilearn SkillUp", "Simplilearn SkillUp", ""),
+    ("certificates", "From Reading 3 Papers to Building Your First Research Project", "3ZERO Club",
+     "Workshop from Reading 3 Papers to Building Your First Research Project", "Workshop"),
+    ("certificates", "One-Month Mentorship Program", "A's Bridge",
+     "One-Month Mentorship Program focused on personal, academic and career development",
+     "Focused on personal, academic and career development"),
+    ("achievements", "Finalist, International Web Tech Competition (Gayatama 5)", "Surabaya State University",
+     "Finalist in the International Web Tech Competition (Gayatama 5), Surabaya State University", ""),
+    ("achievements", "Dean's List Award", "School of Computing and Informatics, AIU",
+     "Year 1 Semester 1 and Year 1 Semester 3, School of Computing and Informatics, AIU",
+     "Year 1 Semester 1 and Year 1 Semester 3"),
+    ("experience", "Teacher", "DecodeLabs", "Taught Python to DecodeLabs students.", "Taught Python to DecodeLabs students."),
+    ("experience", "Volunteer Teacher", "Al-Fatha High School", "Delivered lessons to students at Al-Fatha High School.",
+     "Delivered lessons to students at Al-Fatha High School."),
+    ("experience", "Bus Time", "", "Bus Time is an app for buses.", "Bus Time is an app for buses.")])
+def test_descriptions_do_not_repeat_the_title_or_organisation(section, title, organisation, description, result):
+    box = toolbox(f"{title}\n{organisation}\n{description}")
+    saved = box.run("save_item", {"section": section, "title": title, "organisation": organisation,
+                                  "description": description})["saved"]
+    assert saved["description"] == result
+
+
+def test_no_skill_is_shown_twice():
+    page = normalise({"projects": [{"title": "Days", "tech": ["Python", "Python", "python", "SQL"]}],
+                      "skills": [{"group": "Code", "items": ["Git", "Git", "SQL"]}]})
+    assert page["projects"][0]["tech"] == ["Python", "SQL"] and page["skills"][0]["items"] == ["Git", "SQL"]
+    assert "Built with Python, SQL<" in render(page)
+
+
+@pytest.mark.parametrize("colour,name", [("#1F3A8A", "dark blue"), ("#2347C5", "blue"), ("#DC2626", "red"),
+                                         ("#16A34A", "green"), ("#000000", "black"), ("#FFFFFF", "white"),
+                                         ("#808080", "grey"), ("#7C3AED", "purple"), ("#FBCFE8", "light pink"),
+                                         ("#78350F", "brown"), ("#0D9488", "teal"), ("#F97316", "orange")])
+def test_colours_have_names(colour, name):
+    assert colour_name(colour) == name
+
+
+def test_the_agent_stays_on_portfolios_and_knows_the_app():
+    from agent import INSTRUCTIONS
+    for words in ("Do not answer any other question", "Add picture", "Move to top", "Style and colour", "Start over",
+                  "Download website", "Undo"):
+        assert words in INSTRUCTIONS

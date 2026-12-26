@@ -32,6 +32,11 @@ def empty_portfolio():
     }
 
 
+def no_doubles(values):
+    """Keep each value once: "Python, Python" becomes "Python"."""
+    return list({v.lower(): v for v in reversed(values)}.values())[::-1]
+
+
 def clean_text(value, limit=160):
     if not isinstance(value, (str, int, float)):
         return ""
@@ -59,7 +64,7 @@ def clean_item(section, raw):
     for field in ITEM_FIELDS[section]:
         value = raw.get(field)
         if field == "tech":
-            item[field] = [t for t in (clean_text(v, 40) for v in (value if isinstance(value, list) else [])) if t][:12]
+            item[field] = no_doubles([t for t in (clean_text(v, 40) for v in (value if isinstance(value, list) else [])) if t])[:12]
         elif field in LINK_FIELDS:
             item[field] = clean_url(value)
         else:
@@ -97,7 +102,7 @@ def normalise(raw):
         if not isinstance(group, dict):
             continue
         items = group.get("items") if isinstance(group.get("items"), list) else []
-        items = [i for i in (clean_text(v, 40) for v in items) if i][:30]
+        items = no_doubles([i for i in (clean_text(v, 40) for v in items) if i])[:30]
         if items:
             result["skills"].append({"group": clean_text(group.get("group"), 40) or "Skills", "items": items})
 

@@ -109,6 +109,9 @@ def not_used_yet(text, portfolio):
             useful = [w for w in words(line) if len(w) > 2 and w not in SMALL_WORDS]
             if len(useful) > 2 and sum(w not in known for w in useful) > len(useful) / 2:
                 missing.append(line)
+    if not portfolio["profile"]["name"]:
+        # The name stands at the top of a CV, before the first heading, so the lines above never look at it.
+        missing.insert(0, "the name of the person, at the top of the CV. Save it with update_profile")
     for team in dict.fromkeys(re.findall(r"\bteam of \w+", text, re.I)):
         if team.lower() not in facts.lower():
             missing.append(f'the words "{team}" in the description of that work')

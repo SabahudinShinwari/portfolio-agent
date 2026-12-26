@@ -1,4 +1,5 @@
 """The tools the agent can use. Each tool changes the portfolio data or looks something up."""
+import colorsys
 import json
 import os
 import re
@@ -36,6 +37,67 @@ def fetch_github(username):
         request.add_header("Authorization", "Bearer " + os.environ["GITHUB_TOKEN"])
     with urllib.request.urlopen(request, timeout=8) as response:
         return json.load(response)
+
+
+# A dash with spaces in the organisation line: "Albukhary University – Dean's List, Year 1".
+EXTRA = re.compile(r"\s+[-–—]\s+")
+# Words after a title that make a normal sentence, so the title must stay: "QRShield AI is an app".
+VERBS = {"is", "was", "are", "were", "has", "had", "helps", "shows", "lets", "gives", "makes"}
+
+
+def extra_details(organisation):
+    """Split "School – Top student, 1596/1600 marks" into the school and the details. Short places stay."""
+    parts = EXTRA.split(organisation, maxsplit=1)
+    if len(parts) == 2 and len(words(parts[1])) > 3:
+        return parts[0].strip(" ,"), parts[1].strip(" ,")
+    return organisation, ""
+
+
+def without_repeats(description, title, organisation):
+    """Remove the title and the organisation where a description only says them again."""
+    text = description.strip().rstrip(".")
+    for name in (title, organisation):
+        name = name.strip().rstrip(".")
+        if not name or not text:
+            continue
+        before = text[:-len(name)] if text.lower().endswith(name.lower()) else None
+        # At the end only after a comma or a dash, or after one or two words: "taught at Hilltop School" stays.
+        if before is not None and (re.search(r"[,;:\-–—(]\s*$", before) or len(words(before)) <= 2):
+            text = before.rstrip(" ,;:-–—(")
+        elif text.lower().startswith(name.lower()):
+            rest = text[len(name):]
+            first = (words(rest) or [""])[0]
+            if re.match(r"\s*[-–—:,.;]", rest) or (rest[:1] == " " and rest.strip()[:1].islower() and first not in VERBS):
+                text = rest.lstrip(" -–—:,.;")
+    if not text or says_nothing_new(text, f"{title} {organisation}"):
+        return ""
+    text = text[:1].upper() + text[1:]
+    return text + "." if description.strip().endswith(".") else text
+
+
+def colour_name(colour):
+    """#1F3A8A becomes "dark blue", so people understand which colour it is."""
+    parts = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    hue, light, strength = colorsys.rgb_to_hls(*parts)
+    # How light the eye sees it: blue looks much darker than green with the same numbers.
+    seen = sum(w * (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4) for w, c in zip((0.2126, 0.7152, 0.0722), parts))
+    if light < 0.1:
+        return "black"
+    if light > 0.93:
+        return "white"
+    if strength < 0.15:
+        name = "grey"
+    else:
+        degrees = hue * 360
+        name = next(n for limit, n in ((15, "red"), (40, "orange"), (65, "yellow"), (160, "green"), (195, "teal"),
+                                       (255, "blue"), (290, "purple"), (335, "pink"), (361, "red")) if degrees < limit)
+        if name in ("orange", "red") and light < 0.3:
+            return "brown" if name == "orange" else "dark red"
+    return ("dark " if seen < 0.075 else "light " if light > 0.75 else "") + name
+
+
+def named(colour):
+    return f"{colour_name(colour)} ({colour})"
 
 
 def says_nothing_new(description, title):
@@ -147,8 +209,14 @@ class Toolbox:
                 and not (self.said and not self.said.check_period(new["period"]))):
             problems.append(f'the date "{new["period"]}"')
         self._stop_if_invented(problems, new["title"])
-        if section != "projects" and says_nothing_new(new["description"], new["title"]):
-            new["description"] = ""
+        if section != "projects":
+            # The AI sometimes puts details in the organisation line. They belong in the description.
+            new["organisation"], details = extra_details(new["organisation"])
+            if details and squeeze(details) not in squeeze(new["description"]):
+                start = new["description"].rstrip()
+                new["description"] = (f"{start}{'' if start.endswith(('.', '!', '?')) else '.'} {details}" if start
+                                       else details)[:600]
+            new["description"] = without_repeats(new["description"], new["title"], new["organisation"])
         if old:
             items[items.index(old)] = new
         else:
@@ -186,10 +254,10 @@ class Toolbox:
         if design["style"] != old["style"]:
             changed.append(f"the style to {STYLE_NAMES[design['style']]}")
         if own != old["background"]:
-            changed.append(f"the background of the whole page to {own or 'the normal one of this style'}")
+            changed.append(f"the background of the whole page to {named(own) if own else 'the normal one of this style'}")
         if design["accent"] != old["accent"]:
             parts = (ACCENT_PARTS_OWN if own else ACCENT_PARTS)[design["style"]]
-            changed.append(f"the colour of {parts} to {design['accent']}")
+            changed.append(f"the colour of {parts} to {named(design['accent'])}")
             self.only_parts = parts
         # The dark style makes its background from the accent, so there the whole page changes too.
         whole = own != old["background"] or design["style"] == "night" and not own
@@ -199,7 +267,7 @@ class Toolbox:
         self.steps.append({"ok": True, "text": text})
         result = {"design": design, "what_changed": text}
         if changed and not whole:
-            result["note"] = (f"The page still has its own background {own}. " if own else
+            result["note"] = (f"The page still has its own background {named(own)}. " if own else
                               "The page still has the normal background of the style. ") + (
                 "If the person wants another colour for the whole page, call set_design again with background. "
                 "Do not say that the whole page has a new colour.")
@@ -284,8 +352,9 @@ TOOL_LIST = [
           "delete a field.", {f: TEXT for f in PROFILE_FIELDS}),
     _tool("save_item", "Add one project, job, degree, certificate or achievement, or change one by its id. Projects use title, "
           "description, tech, link (live page) and repo. The other sections use title, organisation, period and "
-          "description. organisation is the employer, school or the place that gave the certificate or award: send it "
-          "if the person gave it. Send period only if the person gave that date. Leave the description out if it would "
+          "description. organisation is only the name of the employer, school or the place that gave the certificate or award, "
+          "with its town if given: send it if the person gave it. Awards, marks, majors and other details go in the "
+          "description, not in organisation. Send period only if the person gave that date. Leave the description out if it would "
           "only repeat the title.", {"section": SECTION, "id": TEXT, "title": TEXT, "description": TEXT, "organisation": TEXT,
                            "period": TEXT, "tech": TEXT_LIST, "link": TEXT, "repo": TEXT}, ["section"]),
     _tool("remove_item", "Delete one item by its id.", {"section": SECTION, "id": TEXT}, ["section", "id"]),
