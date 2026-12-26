@@ -742,3 +742,21 @@ def test_edit_by_hand_is_never_checked():
     page = {"projects": [{"title": "100 Days of Python", "tech": ["JavaScript"]}]}
     assert web.app.test_client().post("/api/render", json={"portfolio": page}).get_json()["portfolio"][
         "projects"][0]["tech"] == ["JavaScript"]
+
+
+# Version 9.5
+
+def test_the_example_has_no_links_to_real_accounts():
+    import json
+    import re
+    from example import EXAMPLE
+    links = re.findall(r"https?://[^\s\"']+", json.dumps(EXAMPLE))
+    assert links and all(re.match(r"https://example\.com(/|$)", link) for link in links), links
+    assert "github.com" not in render(EXAMPLE).split("<body", 1)[1]
+
+
+def test_the_app_names_its_maker():
+    page = open("templates/index.html", encoding="utf-8").read()
+    assert ('Made by Sabahudin Shinwari · <a href="https://sabahudin-shinwari.vercel.app" target="_blank" rel="noopener">'
+            'Portfolio</a> · <a href="https://github.com/SabahudinShinwari" target="_blank" rel="noopener">GitHub</a>'
+            in page)

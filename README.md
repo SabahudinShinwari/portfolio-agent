@@ -132,6 +132,7 @@ The tests use a pretend AI server, so they need no key.
 
 | Version | What changed |
 |---|---|
+| 9.5 | The invented example has no links to real GitHub accounts, and the app shows "Made by Sabahudin Shinwari" with links to his portfolio and GitHub |
 | 9.4 | A "Built with" skill must stand in the part of the CV about that project, and the answer names skills that were left out |
 | 9.3 | The phone number is a link: on a phone, a tap on it starts a call |
 | 9.2 | Projects are cards in every style, details in an education title go into the description, colours such as dark green get the right name, descriptions such as "English Language studies" are removed |

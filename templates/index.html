@@ -39,6 +39,7 @@ button,textarea{font:inherit;color:inherit}button{cursor:pointer}button:disabled
 .write{border-top:1px solid var(--line);padding:14px}
 .write textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:11px 12px;resize:none;height:78px;display:block;background:#fff}
 .row{display:flex;gap:8px;margin-top:10px}.row .main{margin-left:auto}
+.made{font-size:13.5px;color:var(--soft);margin:8px 2px 0}.made a{color:var(--blue);text-underline-offset:2px}
 .note{font-size:13.5px;line-height:1.4;color:var(--soft);margin:10px 2px 0}
 .blank{flex:1;display:flex;flex-direction:column;justify-content:center;padding:32px clamp(24px,7vw,96px);gap:18px;align-items:flex-start}
 .blank h2{font-size:clamp(30px,4.4vw,54px);line-height:1.05;letter-spacing:-.03em;font-weight:600;margin:0;max-width:14ch;text-wrap:balance}
@@ -82,6 +83,7 @@ body[data-left=edit] .talk,body[data-left=chat] .edit{display:none}
       <textarea id="text" maxlength="3000" placeholder="Tell me about yourself" aria-label="Your message"></textarea>
       <div class="row"><button type="button" class="btn" id="cv-btn">Upload CV</button><button class="btn main" id="send">Send</button></div>
       <p class="note">Your messages and CV are sent to Google's AI, and Google may use them to improve its products. Remove private details such as ID numbers and home address first. Your pictures stay in this browser.</p>
+      <p class="made">Made by Sabahudin Shinwari · <a href="https://sabahudin-shinwari.vercel.app" target="_blank" rel="noopener">Portfolio</a> · <a href="https://github.com/SabahudinShinwari" target="_blank" rel="noopener">GitHub</a></p>
     </form>
     </div>
   </section>
