@@ -20,7 +20,7 @@ You tell the agent about yourself, upload your CV or give your GitHub name. It f
 
 The first screen shows 3 steps:
 
-1. **Upload your CV.** The agent fills in your page and says what was added and what was left out. No CV? Click **No CV? Tell me about yourself** and write who you are and what you do.
+1. **Upload your CV.** The agent fills in your page in the cards style, and says what was added and what was left out. No CV? Click **No CV? Tell me about yourself** and write who you are and what you do.
 2. **Check your page.** Click **Edit** to correct something or to add certificate pictures, or ask the agent.
 3. **Download your website.** You get one file, `index.html`, that opens in every browser.
 
@@ -33,6 +33,7 @@ The first screen shows 3 steps:
 - **Python cleans what the AI writes.** Details such as awards go into the description, not the organisation line, and a description that only repeats the title or the organisation is removed.
 - **Text stays easy to read on every background.** The person can choose any colour for the whole page, and Python chooses text colours with enough contrast. Colours are named in words, for example "dark blue (#1F3A8A)".
 - **The agent stays on topic.** It answers questions about portfolios, CVs, careers and the app, and politely says no to other questions.
+- **It changes only what was asked.** If someone asks for a colour, Python keeps the style, even if the AI tries to change it.
 - **The user sees every step**, for example "Added Bus Time in projects", "Blocked by the fact check" or which colours changed. Facts that were left out are named in the answer.
 - **Everything can be changed by hand.** The Edit panel adds, changes, moves and deletes items, changes the colours, and adds, changes and removes certificate pictures. It works without the AI.
 
@@ -113,6 +114,7 @@ The tests use a pretend AI server, so they need no key.
 
 - Chat messages and CV text are sent to the Gemini API. On the free tier, Google may use them to improve its products.
 - The References part of a CV is removed before the text is sent, because it holds other people's contact details.
+- A phone number in the CV is shown on the page. Remove it in Edit, About you, if it should not be public.
 - The photo and the certificate pictures are never sent to the server or the AI. They stay in the browser.
 - The server has no database. The chat and the portfolio are saved only in the visitor's browser.
 
@@ -129,6 +131,7 @@ The tests use a pretend AI server, so they need no key.
 
 | Version | What changed |
 |---|---|
+| 9.1 | A page from a CV starts in the cards style, "Dark with cards" is now called "Cards", the style changes only when the person asks, a phone number in the CV is shown |
 | 9 | A clear first screen with 3 steps, a check that the name was saved after a CV, details out of the organisation line, no repeated descriptions or skills, colours named in words, answers only about portfolios with full steps for the app, Undo for the profile photo |
 | 8 | A background colour for the whole page with readable text, clearer Edit buttons, Move to top, Undo for certificate pictures, "Other projects" in a CV saved one by one, missing things are named |
 | 7 | Dates must belong to their own item, a clear summary after reading a CV, pages from older versions open correctly |

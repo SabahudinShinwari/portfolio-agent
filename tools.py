@@ -17,7 +17,10 @@ EMPTY_WORDS = SMALL_WORDS | {"certificate", "certification", "certified", "compl
                              "programme", "program", "training", "award", "awarded", "received", "degree", "diploma"}
 
 
-STYLE_NAMES = {"paper": "light and calm", "night": "dark with cards", "bold": "big and strong"}
+STYLE_NAMES = {"paper": "light and calm", "night": "cards", "bold": "big and strong"}
+# Words that ask for another style. "dark" and "light" are not here: in "dark green" they are part of a colour.
+STYLE_WORDS = re.compile(r"\b(?:style|styles|look|looks|design|theme|layout|cards?|calm|bold|strong|big|night|plain|"
+                         r"simple|modern|fancy)\b", re.I)
 # What the accent colour really colours in each style, so that nobody says "the whole page" when it is only a part.
 ACCENT_PARTS = {"paper": "the section titles and links", "night": "the dark background, headline and links",
                 "bold": "the top part and links"}
@@ -118,6 +121,7 @@ class Toolbox:
         if self.repos:
             self.facts.add(json.dumps(self.repos))
         self.blocked = []  # (problem, title) of facts that were not saved
+        self.asked = ""  # the last message of the person; set_design changes the style only if it asks for one
         self.only_parts = ""  # the parts that got a new colour, if the background of the page did not change
         self.steps = []  # shown to the user, so they can see what the agent did
 
@@ -248,6 +252,10 @@ class Toolbox:
             if colour is not None and not re.match(r"^#[0-9a-fA-F]{6}$", str(colour)) and (name, colour) != ("background", ""):
                 raise ToolError(f"The {name} must be a colour code such as #1F3A8A.")
         design, old = self.portfolio["design"], dict(self.portfolio["design"])
+        kept = ""
+        if style not in (None, old["style"]) and self.asked and not STYLE_WORDS.search(self.asked):
+            # The AI sometimes changes the style when the person only asked for a colour. Change only what was asked.
+            style, kept = None, STYLE_NAMES[old["style"]]
         design.update({k: v if k == "style" else v.upper() for k, v in
                        (("style", style), ("accent", accent), ("background", background)) if v is not None})
         own, changed = design["background"], []
@@ -266,6 +274,9 @@ class Toolbox:
         text = "Changed " + " and ".join(changed) if changed else "The design already looks like this"
         self.steps.append({"ok": True, "text": text})
         result = {"design": design, "what_changed": text}
+        if kept:
+            result["style_kept"] = (f"The style stays {kept}, because the person did not ask for another style. "
+                                    "Do not say that the style changed.")
         if changed and not whole:
             result["note"] = (f"The page still has its own background {named(own)}. " if own else
                               "The page still has the normal background of the style. ") + (
@@ -362,8 +373,8 @@ TOOL_LIST = [
           "every skill of the CV.",
           {"groups": {"type": "array", "items": {"type": "object", "properties": {"group": TEXT, "items": TEXT_LIST},
                                                  "required": ["group", "items"]}}}, ["groups"]),
-    _tool("set_design", "Change the look. Send only what should change. paper = light and calm, night = dark with "
-          "cards, bold = big coloured top. accent = the colour of links and small parts only. background = the colour "
+    _tool("set_design", "Change the look. Send only what should change. paper = light and calm, night = cards "
+          "(dark, or on the background colour), bold = big coloured top. accent = the colour of links and small parts only. background = the colour "
           "of the WHOLE page: use it when the person wants the whole page, the whole portfolio, everything or the "
           "background in a colour. Any colour is fine, the text colour changes by itself. An empty background gives "
           "back the normal background of the style. Colours are codes such as #1F3A8A.",

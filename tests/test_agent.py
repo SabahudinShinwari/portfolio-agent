@@ -142,7 +142,7 @@ def test_full_conversation(ai):
         [("set_design", {"style": "night", "accent": "#1f3a8a"})],
         "Saved your name. Which skills do you have?",
     ]
-    result = talk("I am Sam Lee, make it dark blue").get_json()
+    result = talk("I am Sam Lee, make it dark blue with cards").get_json()
     assert result["portfolio"]["profile"]["name"] == "Sam Lee"
     assert result["portfolio"]["skills"] == []
     assert [s["ok"] for s in result["steps"]] == [True, False, True]
@@ -465,7 +465,9 @@ def test_the_ai_learns_that_only_a_part_changed():
 def test_a_wrong_claim_about_the_whole_page_is_corrected(ai):
     claim = "I have set a deep blue colour for the entire portfolio."
     ai.answers = [[("set_design", {"style": "bold", "accent": "#1E40AF"})], claim]
-    assert "To be exact: only the top part and links changed" in talk("make the whole portfolio blue").get_json()["reply"]
+    # Only a colour was asked, so the style stays light and calm, and only titles and links get the colour.
+    assert ("To be exact: only the section titles and links changed"
+            in talk("make the whole portfolio blue").get_json()["reply"])
     ai.answers = [[("set_design", {"background": "#1E40AF"})], claim]
     result = talk("make the whole portfolio blue").get_json()
     assert result["reply"] == claim and "--bg:#1E40AF" in result["html"]
@@ -588,3 +590,38 @@ def test_the_agent_stays_on_portfolios_and_knows_the_app():
     for words in ("Do not answer any other question", "Add picture", "Move to top", "Style and colour", "Start over",
                   "Download website", "Undo"):
         assert words in INSTRUCTIONS
+
+
+# Version 9.1
+
+def test_a_cv_page_starts_with_cards(ai):
+    ai.answers = [[("save_item", {"section": "education", "title": "Bachelor of Computer Science"})], "Done", "Done"]
+    result = talk(LONG_CV).get_json()
+    assert result["portfolio"]["design"]["style"] == "night" and 'class="night"' in result["html"]
+    assert result["steps"][-1]["text"].startswith("Chose the cards style")
+    chosen = normalise({"design": {"style": "bold"}})
+    ai.answers = [[("save_item", {"section": "education", "title": "Bachelor of Computer Science"})], "Done", "Done"]
+    again = web.app.test_client().post("/api/chat", json={"messages": [{"role": "user", "content": LONG_CV}],
+                                                           "portfolio": chosen}).get_json()
+    assert again["portfolio"]["design"]["style"] == "bold"  # a style the person chose stays
+    ai.answers = [[("update_profile", {"name": "Sam"})], "Hi Sam"]
+    assert talk("I am Sam").get_json()["portfolio"]["design"]["style"] == "paper"  # no CV, no change
+
+
+@pytest.mark.parametrize("message,style", [("make the whole portfolio dark green", "paper"), ("make it blue", "paper"),
+                                           ("use the cards style", "night"), ("I want a bold look", "night"),
+                                           ("change the design to cards and make it green", "night")])
+def test_the_style_changes_only_if_the_person_asks(message, style):
+    box = toolbox(message)
+    box.asked = message
+    result = box.run("set_design", {"style": "night", "background": "#0B3B24"})
+    assert box.portfolio["design"]["style"] == style and box.portfolio["design"]["background"] == "#0B3B24"
+    assert ("style_kept" in result) == (style == "paper")
+    assert ("cards" in box.steps[-1]["text"]) == (style == "night")
+
+
+def test_the_phone_from_a_cv_is_allowed_and_the_style_has_a_clear_name():
+    from agent import INSTRUCTIONS
+    assert "Add the phone number if the person gave it in the CV" in INSTRUCTIONS
+    assert "Change only what the person asks for" in INSTRUCTIONS
+    assert "night: 'Cards'" in open("templates/index.html", encoding="utf-8").read()

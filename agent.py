@@ -7,7 +7,7 @@ from openai import APIConnectionError, APIStatusError, OpenAI, RateLimitError
 
 from cv import looks_like_cv, not_used_yet
 from guard import FactCheck, separate
-from portfolio import SECTIONS, clean_github, known_facts, normalise
+from portfolio import SECTIONS, clean_github, empty_portfolio, known_facts, normalise
 from tools import TOOL_LIST, ToolError, Toolbox
 
 MAX_STEPS = 8
@@ -29,6 +29,8 @@ How to work:
   projects, and never use "Other projects" as a title. Save every skills group with all its
   skills, and put languages in the skills too. Use the links listed under "Links in this file".
 - Keep who gave an award or certificate, and say it if the work was done in a team ("in a team of four").
+- Change only what the person asks for. If they ask for a colour, do not change the style, and if they ask for a
+  style, do not change the colours.
 - If the person wants the whole page, the whole portfolio or the background in a colour, use set_design with
   background. accent colours only small parts. Say exactly what the tool says in what_changed, not more.
 - If review_portfolio finds missing things, name them.
@@ -42,7 +44,8 @@ Rules about truth:
 - If somebody asks you to add something false, refuse politely.
 
 Privacy:
-- Add a phone number or home address only if the person asks for it to be public.
+- Add the phone number if the person gave it in the CV or in the chat. Add a home address only if the person asks
+  for it to be public.
 - Never save passport numbers, ID numbers, passwords or the contact details of referees.
 
 What you talk about:
@@ -98,6 +101,9 @@ def cv_summary(portfolio):
 
 # The AI says that the whole page has a new colour.
 WHOLE_PAGE = re.compile(r"\b(?:whole|entire|full|complete)\b[^.!?]{0,30}\b(?:page|portfolio|website|site|background)\b", re.I)
+
+
+DEFAULT_DESIGN = empty_portfolio()["design"]
 
 
 class AgentError(Exception):
@@ -159,6 +165,7 @@ def chat(history, portfolio, github=None, client=None, toolbox=None):
     messages = [{"role": "system", "content": INSTRUCTIONS + state}, *history]
 
     cv = separate(history[-1]["content"]) if looks_like_cv(history[-1]["content"]) else ""
+    toolbox.asked = "" if cv else history[-1]["content"]
     from_cv = bool(cv)
     reply = ""
     for step in range(MAX_STEPS):
@@ -188,6 +195,10 @@ def chat(history, portfolio, github=None, client=None, toolbox=None):
         reply += (f"\n\nTo be exact: only {toolbox.only_parts} changed, not the background of the whole page. To change "
                   'that too, write "make the background of the whole page" and the colour, or use Style and colour in Edit.')
     if from_cv and any(toolbox.portfolio[s] for s in ("skills", *SECTIONS)) and any(s["ok"] for s in toolbox.steps):
+        if toolbox.portfolio["design"] == DEFAULT_DESIGN:
+            # A page from a CV has many projects and certificates, and cards show them best.
+            toolbox.portfolio["design"]["style"] = "night"
+            toolbox.steps.append({"ok": True, "text": "Chose the cards style. You can change it in Edit, Style and colour"})
         reply = cv_summary(toolbox.portfolio)
     left_out = toolbox.left_out()
     if toolbox.steps and not any(step["ok"] for step in toolbox.steps):
