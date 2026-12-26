@@ -625,3 +625,41 @@ def test_the_phone_from_a_cv_is_allowed_and_the_style_has_a_clear_name():
     assert "Add the phone number if the person gave it in the CV" in INSTRUCTIONS
     assert "Change only what the person asks for" in INSTRUCTIONS
     assert "night: 'Cards'" in open("templates/index.html", encoding="utf-8").read()
+
+
+# Version 9.2
+
+def test_details_leave_an_education_title():
+    title = "Bachelor of Computer Science (Hons.), Major in Data Science - Dean's List, Year 1 Semester 1 and Semester 3"
+    box = toolbox(title + "\nAlbukhary International University (AIU)")
+    item = box.run("save_item", {"section": "education", "title": title,
+                                 "organisation": "Albukhary International University (AIU)"})["saved"]
+    assert item["title"] == "Bachelor of Computer Science (Hons.), Major in Data Science"
+    assert item["description"] == "Dean's List, Year 1 Semester 1 and Semester 3"
+    assert box.steps[-1]["text"] == "Added Bachelor of Computer Science (Hons.), Major in Data Science in education"
+    cert = "Python for Everybody - University of Michigan online course"
+    box = toolbox(cert)
+    assert box.run("save_item", {"section": "certificates", "title": cert})["saved"]["title"] == cert
+
+
+def test_a_description_that_only_says_studies_is_removed():
+    box = toolbox("Diploma in English Language, Noor Institute, English Language studies")
+    item = box.run("save_item", {"section": "education", "title": "Diploma in English Language",
+                                 "organisation": "Noor Institute", "description": "English Language studies"})["saved"]
+    assert item["description"] == ""
+
+
+def test_dark_green_is_called_green():
+    assert colour_name("#064E3B") == "dark green" and colour_name("#0B3B24") == "dark green"
+
+
+@pytest.mark.parametrize("style", STYLES)
+@pytest.mark.parametrize("design", [{}, {"background": "#B5A642"}, {"background": "#0B3B24"}, {"accent": "#FACC15"}])
+def test_projects_are_cards_in_every_style_and_easy_to_read(style, design):
+    html = render({"design": {"style": style, **design}, "projects": [{"title": "Bus Time", "description": "Buses"}]})
+    assert ".projects .item{background:var(--panel)" in html and 'class="projects"' in html
+    colours = dict(part.split(":", 1) for part in html.split(":root{", 1)[1].split("}", 1)[0].split(";")
+                   if part.startswith("--") and "#" in part)
+    for text in ("--ink", "--soft", "--accent"):
+        assert contrast(colours[text], colours["--panel"]) >= 4.5, (text, colours)
+    assert colours["--panel"] != colours["--bg"]

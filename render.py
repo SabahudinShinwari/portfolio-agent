@@ -5,6 +5,7 @@ from html import escape
 from portfolio import normalise
 
 BACKGROUNDS = {"paper": "#FBFBF8", "bold": "#FFFFFF"}
+PANELS = {"paper": "#F0F0EA", "bold": "#F1F2F4"}  # the colour of the project cards in the light styles
 FONTS = {
     "paper": ("Newsreader:opsz,wght@6..72,400;6..72,500", "'Newsreader', Georgia, serif", "Source+Sans+3:wght@400;600",
               "'Source Sans 3', 'Segoe UI', sans-serif"),
@@ -103,8 +104,11 @@ footer{padding:36px 0 52px;color:var(--soft);font-size:15px}
 .night header{padding:84px 0 44px}.night h1{font-size:clamp(36px,6vw,56px);font-weight:600;letter-spacing:-.025em}
 .night h2{font-size:22px;font-weight:600;margin-bottom:20px}.night h3{font-weight:600;font-size:18px}.night section{padding:34px 0}
 .night .headline{color:var(--accent)}.night .photo{margin-bottom:24px}.night .photo img{border-radius:22px}
-.night .projects .items{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:16px}
-.night .projects .item{background:var(--panel);border-radius:14px;padding:24px}
+.projects .items{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:16px}
+.projects .item{background:var(--panel);border-radius:14px;padding:24px}
+.paper .projects .items{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.paper .projects .item{border:1px solid var(--line);border-radius:10px}.paper .projects .item+.item{margin-top:0}
+.bold .projects .item{border-radius:0;padding:22px 24px 24px}
 .night section:not(.projects) .item{padding:18px 0;border-top:1px solid var(--line)}
 .bold .top{background:var(--block);color:var(--on-block)}.bold header{padding:76px 0 68px}.bold header a{color:inherit}.bold header a:focus-visible{outline-color:currentColor}
 .bold h1{font-size:clamp(46px,9.5vw,104px);font-weight:800;letter-spacing:-.045em;line-height:.95}
@@ -152,13 +156,14 @@ def render(raw):
     dark = style == "night"
     night = night_colours(design["accent"])
     background = night["bg"] if dark else BACKGROUNDS[style]
-    accent = readable(design["accent"], night["panel"] if dark else background)  # links are also inside the cards
+    panel = night["panel"] if dark else PANELS[style]
+    accent = readable(design["accent"], panel)  # links are also inside the cards
     block = design["accent"]
     on_block = max(("#FFFFFF", "#111111"), key=lambda c: contrast(c, block))
     head_url, head, body_url, body = FONTS[style]
     variables = {
         "bg": background, "ink": "#EDF0F4" if dark else "#1B1D21", "soft": "#B4BCC9" if dark else "#5B616B",
-        "line": night["line"] if dark else "#DEDFDA", "panel": night["panel"], "accent": accent, "block": block,
+        "line": night["line"] if dark else "#DEDFDA", "panel": panel, "accent": accent, "block": block,
         "on-block": on_block, "head": head, "body": body,
     }
     paper_vars = ""

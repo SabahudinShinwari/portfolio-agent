@@ -10,7 +10,7 @@ You tell the agent about yourself, upload your CV or give your GitHub name. It f
 
 - Upload a CV (PDF). The agent fills in your projects, skills, experience, education, certificates and achievements.
 - Import your public projects from GitHub, and choose which ones to add.
-- Change the text, the style, the colours and the background of the whole page by chatting.
+- Change the text, the style, the colours and the background of the whole page by chatting. Projects are shown as cards in every style.
 - Edit everything by hand, and undo a change, also a removed certificate picture or profile photo.
 - Ask how to use the app. The agent gives the steps.
 - Add your photo, and a picture for each certificate. Visitors can click a certificate to see it bigger.
@@ -131,6 +131,7 @@ The tests use a pretend AI server, so they need no key.
 
 | Version | What changed |
 |---|---|
+| 9.2 | Projects are cards in every style, details in an education title go into the description, colours such as dark green get the right name, descriptions such as "English Language studies" are removed |
 | 9.1 | A page from a CV starts in the cards style, "Dark with cards" is now called "Cards", the style changes only when the person asks, a phone number in the CV is shown |
 | 9 | A clear first screen with 3 steps, a check that the name was saved after a CV, details out of the organisation line, no repeated descriptions or skills, colours named in words, answers only about portfolios with full steps for the app, Undo for the profile photo |
 | 8 | A background colour for the whole page with readable text, clearer Edit buttons, Move to top, Undo for certificate pictures, "Other projects" in a CV saved one by one, missing things are named |

@@ -13,7 +13,7 @@ from portfolio import (ITEM_FIELDS, LINK_FIELDS, MAX_ITEMS, PROFILE_FIELDS, SECT
 
 NAME_FIELDS = ("name", "location", "title", "organisation")
 # Words that add nothing when the rest of the description only repeats the title.
-EMPTY_WORDS = SMALL_WORDS | {"certificate", "certification", "certified", "completion", "completed", "course", "study",
+EMPTY_WORDS = SMALL_WORDS | {"certificate", "certification", "certified", "completion", "completed", "course", "courses", "study", "studies", "studied",
                              "programme", "program", "training", "award", "awarded", "received", "degree", "diploma"}
 
 
@@ -92,7 +92,7 @@ def colour_name(colour):
         name = "grey"
     else:
         degrees = hue * 360
-        name = next(n for limit, n in ((15, "red"), (40, "orange"), (65, "yellow"), (160, "green"), (195, "teal"),
+        name = next(n for limit, n in ((15, "red"), (40, "orange"), (65, "yellow"), (170, "green"), (195, "teal"),
                                        (255, "blue"), (290, "purple"), (335, "pink"), (361, "red")) if degrees < limit)
         if name in ("orange", "red") and light < 0.3:
             return "brown" if name == "orange" else "dark red"
@@ -216,6 +216,10 @@ class Toolbox:
         if section != "projects":
             # The AI sometimes puts details in the organisation line. They belong in the description.
             new["organisation"], details = extra_details(new["organisation"])
+            if section == "education":
+                # Sometimes the details go into the title instead: "Bachelor of Science - Dean's List, Year 1".
+                new["title"], more = extra_details(new["title"])
+                details = "; ".join(d for d in (more, details) if d)
             if details and squeeze(details) not in squeeze(new["description"]):
                 start = new["description"].rstrip()
                 new["description"] = (f"{start}{'' if start.endswith(('.', '!', '?')) else '.'} {details}" if start
@@ -373,8 +377,8 @@ TOOL_LIST = [
           "every skill of the CV.",
           {"groups": {"type": "array", "items": {"type": "object", "properties": {"group": TEXT, "items": TEXT_LIST},
                                                  "required": ["group", "items"]}}}, ["groups"]),
-    _tool("set_design", "Change the look. Send only what should change. paper = light and calm, night = cards "
-          "(dark, or on the background colour), bold = big coloured top. accent = the colour of links and small parts only. background = the colour "
+    _tool("set_design", "Change the look. Send only what should change. paper = light and calm, night = cards on a dark "
+          "background (or on the background colour), bold = big coloured top. Projects are cards in every style. accent = the colour of links and small parts only. background = the colour "
           "of the WHOLE page: use it when the person wants the whole page, the whole portfolio, everything or the "
           "background in a colour. Any colour is fine, the text colour changes by itself. An empty background gives "
           "back the normal background of the style. Colours are codes such as #1F3A8A.",
