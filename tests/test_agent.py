@@ -663,3 +663,15 @@ def test_projects_are_cards_in_every_style_and_easy_to_read(style, design):
     for text in ("--ink", "--soft", "--accent"):
         assert contrast(colours[text], colours["--panel"]) >= 4.5, (text, colours)
     assert colours["--panel"] != colours["--bg"]
+
+
+# Version 9.3
+
+def test_the_phone_number_can_be_tapped():
+    html = render({"profile": {"name": "Sam", "phone": "+60 11-5965 9748"}})
+    assert '<a href="tel:+601159659748">+60 11-5965 9748</a>' in html
+    assert '<a href="tel:0123456789">012 345 6789</a>' in render({"profile": {"phone": "012 345 6789"}})
+    odd = render({"profile": {"phone": "call me"}})
+    assert "tel:" not in odd and "<span>call me</span>" in odd
+    sneaky = render({"profile": {"phone": "javascript:alert(1) 12345678"}})
+    assert 'href="tel:112345678"' in sneaky and 'href="javascript' not in sneaky  # only digits go into the link

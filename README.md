@@ -131,6 +131,7 @@ The tests use a pretend AI server, so they need no key.
 
 | Version | What changed |
 |---|---|
+| 9.3 | The phone number is a link: on a phone, a tap on it starts a call |
 | 9.2 | Projects are cards in every style, details in an education title go into the description, colours such as dark green get the right name, descriptions such as "English Language studies" are removed |
 | 9.1 | A page from a CV starts in the cards style, "Dark with cards" is now called "Cards", the style changes only when the person asks, a phone number in the CV is shown |
 | 9 | A clear first screen with 3 steps, a check that the name was saved after a CV, details out of the organisation line, no repeated descriptions or skills, colours named in words, answers only about portfolios with full steps for the app, Undo for the profile photo |

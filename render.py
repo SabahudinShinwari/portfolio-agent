@@ -1,5 +1,6 @@
 """Turns the portfolio data into one complete HTML page. No AI is used here."""
 import colorsys
+import re
 from html import escape
 
 from portfolio import normalise
@@ -179,7 +180,10 @@ def render(raw):
     if profile["email"]:
         contact.append(f'<a href="mailto:{escape(profile["email"], quote=True)}">{escape(profile["email"])}</a>')
     if profile["phone"]:
-        contact.append(f"<span>{escape(profile['phone'])}</span>")
+        # A tel: link, so people on a phone can tap the number to call. Only + and digits go into the link.
+        number = ("+" if profile["phone"].lstrip().startswith("+") else "") + re.sub(r"\D", "", profile["phone"])
+        contact.append(f'<a href="tel:{number}">{escape(profile["phone"])}</a>' if len(number.lstrip("+")) >= 6
+                       else f"<span>{escape(profile['phone'])}</span>")
     contact += [_link(profile[f], label) for f, label in
                 (("linkedin", "LinkedIn"), ("github", "GitHub"), ("website", "Website")) if profile[f]]
 
